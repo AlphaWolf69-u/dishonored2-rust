@@ -57,6 +57,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         let component = self
+            .persistent_world
             .whale_oil_tanks
             .get(checked.handle.slot)
             .ok_or("WhaleOilTank observation payload absent")?;
@@ -81,7 +82,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.whale_oil_tanks,
+            pool: &mut self.persistent_world.whale_oil_tanks,
             registry,
             grow_one_at_a_time: false,
         }
@@ -115,6 +116,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .whale_oil_tanks
             .get(handle.slot)
             .ok_or("WhaleOilTank Initialize payload absent")?;
@@ -126,7 +128,8 @@ impl PhysicsScene {
         let generation = component.owner.generation;
         let pusher = component.pusher_definition.clone();
         if !component.initialized {
-            self.whale_oil_tanks
+            self.persistent_world
+                .whale_oil_tanks
                 .get_mut(handle.slot)
                 .unwrap()
                 .owner
@@ -143,7 +146,11 @@ impl PhysicsScene {
                     },
                 );
             }
-            let component = self.whale_oil_tanks.get_mut(handle.slot).unwrap();
+            let component = self
+                .persistent_world
+                .whale_oil_tanks
+                .get_mut(handle.slot)
+                .unwrap();
             if component.owner.flags & (1 << 30) == 0 {
                 component.runtime.start(
                     component.definition.starting_energy,
@@ -152,8 +159,17 @@ impl PhysicsScene {
             }
             component.initialized = true;
         }
-        if self.whale_oil_tanks.get(handle.slot).unwrap().owner.flags & (1 << 30) == 0
+        if self
+            .persistent_world
+            .whale_oil_tanks
+            .get(handle.slot)
+            .unwrap()
+            .owner
+            .flags
+            & (1 << 30)
+            == 0
             && self
+                .persistent_world
                 .whale_oil_tanks
                 .get(handle.slot)
                 .unwrap()
@@ -178,7 +194,11 @@ impl PhysicsScene {
                     id,
                 )?;
                 //Retain before fallible binding; retry must never create twice.
-                self.whale_oil_tanks.get_mut(handle.slot).unwrap().pusher = Some(child);
+                self.persistent_world
+                    .whale_oil_tanks
+                    .get_mut(handle.slot)
+                    .unwrap()
+                    .pusher = Some(child);
                 self.bind_entity_in_registry(
                     live,
                     id,
@@ -199,6 +219,7 @@ impl PhysicsScene {
     }
     pub(super) fn start_whale_oil_tank(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self
+            .persistent_world
             .whale_oil_tanks
             .get_mut(handle.slot)
             .ok_or("WhaleOilTank Start payload absent")?;
@@ -212,11 +233,12 @@ impl PhysicsScene {
         } else {
             self.entity_registry.entities[index].entity_flags_d7 &= !4;
         }
-        self.whale_oil_tank_updates_pending |= component.updating;
+        self.persistent_world.whale_oil_tank_updates_pending |= component.updating;
         Ok(())
     }
     pub(super) fn stop_whale_oil_tank(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        self.whale_oil_tanks
+        self.persistent_world
+            .whale_oil_tanks
             .get_mut(handle.slot)
             .ok_or("WhaleOilTank Stop payload absent")?
             .runtime
@@ -230,6 +252,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .whale_oil_tanks
             .get_mut(handle.slot)
             .ok_or("WhaleOilTank Deinitialize payload absent")?;
@@ -276,6 +299,7 @@ impl PhysicsScene {
             return Err("WhaleOilTank listener type differs".into());
         };
         let component = self
+            .persistent_world
             .whale_oil_tanks
             .get(handle.slot)
             .ok_or("WhaleOilTank message payload absent")?;
@@ -297,7 +321,8 @@ impl PhysicsScene {
                 };
                 let params = *params;
                 let Some(health) = self.health_component(live, id)? else {
-                    self.whale_oil_tanks
+                    self.persistent_world
+                        .whale_oil_tanks
                         .get_mut(handle.slot)
                         .unwrap()
                         .runtime
@@ -307,6 +332,7 @@ impl PhysicsScene {
                 let current = self.health_payload(health)?.current;
                 //741ed0 uses the real inflictor Observable's declaration tag.
                 let window_tag = self
+                    .persistent_world
                     .whale_oil_tanks
                     .get(handle.slot)
                     .unwrap()
@@ -337,7 +363,11 @@ impl PhysicsScene {
                 } else {
                     false
                 };
-                let component = self.whale_oil_tanks.get_mut(handle.slot).unwrap();
+                let component = self
+                    .persistent_world
+                    .whale_oil_tanks
+                    .get_mut(handle.slot)
+                    .unwrap();
                 let arm = component.runtime.damaged(
                     params,
                     current,
@@ -347,10 +377,11 @@ impl PhysicsScene {
                 );
                 if arm {
                     component.updating = true;
-                    self.whale_oil_tank_updates_pending = true;
+                    self.persistent_world.whale_oil_tank_updates_pending = true;
                 }
             }
             0x132 => self
+                .persistent_world
                 .whale_oil_tanks
                 .get_mut(handle.slot)
                 .unwrap()
@@ -368,12 +399,13 @@ impl PhysicsScene {
                 let vector = std::array::from_fn(|axis| {
                     f32::from_le_bytes(bytes[axis * 4..axis * 4 + 4].try_into().unwrap())
                 });
-                self.whale_oil_tanks
+                self.persistent_world
+                    .whale_oil_tanks
                     .get_mut(handle.slot)
                     .unwrap()
                     .ejections
                     .push_back(vector);
-                self.whale_oil_tank_updates_pending = true;
+                self.persistent_world.whale_oil_tank_updates_pending = true;
             }
             _ => return Err("unsupported WhaleOilTank numeric handler".into()),
         }
@@ -392,7 +424,8 @@ impl PhysicsScene {
         let Some(checked) = self.cue_dependency(index, b"arkCpntWhaleOilTank", [0x28, 0])? else {
             return Ok(false);
         };
-        self.whale_oil_tanks
+        self.persistent_world
+            .whale_oil_tanks
             .get_mut(checked.handle.slot)
             .ok_or("WhaleOilTank thrown payload absent")?
             .runtime
@@ -411,7 +444,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
 fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
     if world
         .get_resource::<PhysicsScene>()
-        .is_none_or(|scene| !scene.whale_oil_tank_updates_pending)
+        .is_none_or(|scene| !scene.persistent_world.whale_oil_tank_updates_pending)
     {
         return Ok(());
     }
@@ -430,9 +463,10 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                 scene.component_lifecycle.registry = Some(registry);
                 accepted?;
                 let mut pending = false;
-                for cursor in 0..scene.whale_oil_tanks.allocated_count() {
-                    let slot = scene.whale_oil_tanks.roster.indices[cursor];
+                for cursor in 0..scene.persistent_world.whale_oil_tanks.allocated_count() {
+                    let slot = scene.persistent_world.whale_oil_tanks.roster.indices[cursor];
                     let component = scene
+                        .persistent_world
                         .whale_oil_tanks
                         .get(slot)
                         .ok_or("WhaleOilTank roster payload absent")?;
@@ -441,7 +475,7 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                         .entity
                         .ok_or("WhaleOilTank update owner absent")?;
                     let id = scene.entity_registry.entities[index].shared;
-                    let component = scene.whale_oil_tanks.get(slot).unwrap();
+                    let component = scene.persistent_world.whale_oil_tanks.get(slot).unwrap();
                     if !component.runtime.started || !component.updating {
                         continue;
                     }
@@ -455,7 +489,11 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                         .map_err(str::to_owned)?
                         .entity_delta(scene.entity_registry.entities[index].timespace)
                         .ok_or("WhaleOilTank timespace invalid")?;
-                    let component = scene.whale_oil_tanks.get_mut(slot).unwrap();
+                    let component = scene
+                        .persistent_world
+                        .whale_oil_tanks
+                        .get_mut(slot)
+                        .unwrap();
                     let fire = component.runtime.advance(delta);
                     component.updated_frame = Some(marker);
                     if !fire {
@@ -470,18 +508,28 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                             scene.health_payload_mut(health)?.receiver.infinite_health = false;
                             damage.amount = current; //780a80(...currentHealth,false).
                             scene.damage_entity(&mut live, &mut events, id, &damage)?;
-                            if let Some(child) = scene.whale_oil_tanks.get(slot).unwrap().pusher {
+                            if let Some(child) = scene
+                                .persistent_world
+                                .whale_oil_tanks
+                                .get(slot)
+                                .unwrap()
+                                .pusher
+                            {
                                 if live.get(child).is_some() {
                                     live.request_removal(child)?;
                                 }
                             }
                         }
                     }
-                    let component = scene.whale_oil_tanks.get_mut(slot).unwrap();
+                    let component = scene
+                        .persistent_world
+                        .whale_oil_tanks
+                        .get_mut(slot)
+                        .unwrap();
                     component.updating = false;
                     component.runtime.damage = None;
                 }
-                scene.whale_oil_tank_updates_pending = pending;
+                scene.persistent_world.whale_oil_tank_updates_pending = pending;
                 Ok(())
             })
         })
@@ -634,20 +682,22 @@ impl PhysicsScene {
             } else {
                 None
             };
-            self.prepared_whale_oil_tanks.push(Prepared {
-                actor,
-                definition: binding.definition,
-                pusher,
-                scheduling: binding.scheduling,
-                scope: Arc::from(format!("whale-oil-tank:{}:{actor:?}", self.owner_id)),
-                handle: None,
-                requested: false,
-            });
+            self.persistent_world
+                .prepared_whale_oil_tanks
+                .push(Prepared {
+                    actor,
+                    definition: binding.definition,
+                    pusher,
+                    scheduling: binding.scheduling,
+                    scope: Arc::from(format!("whale-oil-tank:{}:{actor:?}", self.owner_id)),
+                    handle: None,
+                    requested: false,
+                });
         }
         Ok(())
     }
     pub(in crate::app) fn take_prepared_whale_oil_tanks(&mut self) -> Vec<Prepared> {
-        std::mem::take(&mut self.prepared_whale_oil_tanks)
+        std::mem::take(&mut self.persistent_world.prepared_whale_oil_tanks)
     }
     pub(in crate::app) fn admit_prepared_whale_oil_tanks(
         &mut self,
@@ -710,9 +760,10 @@ impl PhysicsScene {
         live: &LiveEntities,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        for cursor in 0..self.whale_oil_tanks.allocated_count() {
-            let slot = self.whale_oil_tanks.roster.indices[cursor];
+        for cursor in 0..self.persistent_world.whale_oil_tanks.allocated_count() {
+            let slot = self.persistent_world.whale_oil_tanks.roster.indices[cursor];
             let index = self
+                .persistent_world
                 .whale_oil_tanks
                 .get(slot)
                 .ok_or("WhaleOilTank ejection payload absent")?
@@ -720,6 +771,7 @@ impl PhysicsScene {
                 .entity
                 .ok_or("WhaleOilTank ejection owner absent")?;
             while let Some(vector) = self
+                .persistent_world
                 .whale_oil_tanks
                 .get(slot)
                 .unwrap()
@@ -740,7 +792,8 @@ impl PhysicsScene {
                     self.entity_registry.entities[index].frame.pose.position
                 };
                 self.apply_whale_oil_tank_ejection(live, index, vector, center, registry)?;
-                self.whale_oil_tanks
+                self.persistent_world
+                    .whale_oil_tanks
                     .get_mut(slot)
                     .unwrap()
                     .ejections

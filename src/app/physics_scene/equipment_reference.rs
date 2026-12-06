@@ -233,7 +233,9 @@ impl PhysicsScene {
         self.entity_registry.entities[index].timespace = timespace;
         //752900's bound equipment joints reuse the same already-published
         //palette as the weapon itself. Only demanded live bindings are kept.
-        for (&(parent, joint), local) in &mut self.document_hierarchy.external_joints {
+        for (&(parent, joint), local) in
+            &mut self.persistent_world.document_hierarchy.external_joints
+        {
             if parent != index {
                 continue;
             }
@@ -324,7 +326,9 @@ impl PhysicsScene {
             .free_entities
             .try_reserve(1)
             .map_err(|e| format!("equipment header retirement: {e}"))?;
-        self.document_hierarchy.retire_entity_frames(index)?;
+        self.persistent_world
+            .document_hierarchy
+            .retire_entity_frames(index)?;
         self.entity_registry.shared_indices.remove(&id);
         self.entity_registry.entities[index].retired = true;
         self.entity_registry.entities[index].name = String::new();

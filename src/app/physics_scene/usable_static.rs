@@ -414,7 +414,7 @@ impl PhysicsScene {
         let Some(fx) = world.get_resource::<FxSimulation>() else {
             return Ok(());
         };
-        if self.trigger_notices.is_empty()
+        if self.persistent_world.trigger_notices.is_empty()
             && !fx.entity_actions_pending()
             && !world
                 .get_resource::<Interactions>()
@@ -428,7 +428,7 @@ impl PhysicsScene {
             return Ok(());
         }
         world.resource_scope(|world, mut fx: bevy::prelude::Mut<FxSimulation>| {
-            let mut notices = std::mem::take(&mut self.trigger_notices);
+            let mut notices = std::mem::take(&mut self.persistent_world.trigger_notices);
             for notice in notices.drain(..) {
                 if live.get(notice.trigger).is_none() || live.get(notice.other).is_none() {
                     continue;
@@ -451,7 +451,7 @@ impl PhysicsScene {
                     Ok((true, !notice.entered))
                 });
             }
-            self.trigger_notices = notices;
+            self.persistent_world.trigger_notices = notices;
             for (target, action) in fx.drain_entity_actions() {
                 let Some((name, _)) = live.get(target) else {
                     continue;

@@ -24,9 +24,10 @@ impl PhysicsScene {
         if self.component_lifecycle.retirement.is_some() {
             return false;
         }
-        self.damage_zones.roster.indices[..self.damage_zones.roster.sorted_start as usize]
+        self.persistent_world.damage_zones.roster.indices
+            [..self.persistent_world.damage_zones.roster.sorted_start as usize]
             .iter()
-            .filter_map(|&slot| self.damage_zones.get(slot))
+            .filter_map(|&slot| self.persistent_world.damage_zones.get(slot))
             .any(|zone| {
                 zone.started
                     && if gather {
@@ -43,7 +44,8 @@ impl PhysicsScene {
         }
         Ok((
             handle.packed(),
-            self.damage_zones
+            self.persistent_world
+                .damage_zones
                 .get(handle.slot)
                 .ok_or("DamageZone payload absent")?
                 .owner
@@ -57,6 +59,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         self.zone_key(handle)?;
         let zone = self
+            .persistent_world
             .damage_zones
             .get_mut(handle.slot)
             .ok_or("DamageZone payload absent")?;
@@ -100,6 +103,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let key = self.zone_key(handle)?;
         let zone = self
+            .persistent_world
             .damage_zones
             .get(handle.slot)
             .ok_or("DamageZone payload absent")?;
@@ -115,7 +119,7 @@ impl PhysicsScene {
             return Err("DamageZone Start entity generation stale".into());
         }
         if let Some(path) = zone.definition.fx.clone() {
-            if self.damage_zone_effects.contains_key(&key) {
+            if self.persistent_world.damage_zone_effects.contains_key(&key) {
                 return Err("DamageZone restarts before prior FX retirement".into());
             }
             if !world.contains_resource::<super::super::usable_effects::EffectRequests>() {
@@ -133,7 +137,7 @@ impl PhysicsScene {
             let ticket = world
                 .resource_mut::<super::super::usable_effects::EffectRequests>()
                 .start_world_once(scope.clone(), &path, frame);
-            self.damage_zone_effects.insert(
+            self.persistent_world.damage_zone_effects.insert(
                 key,
                 FxState {
                     key: scope,
@@ -142,7 +146,8 @@ impl PhysicsScene {
                 },
             );
         }
-        self.damage_zones
+        self.persistent_world
+            .damage_zones
             .get_mut(handle.slot)
             .ok_or("DamageZone Start payload vanished")?
             .started = true;
@@ -155,7 +160,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let key = self.zone_key(handle)?;
-        if let Some(state) = self.damage_zone_effects.get_mut(&key) {
+        if let Some(state) = self.persistent_world.damage_zone_effects.get_mut(&key) {
             if !state.stopping {
                 let world = world.ok_or("live DamageZone FX Stop requires its published owner")?;
                 world
@@ -165,7 +170,8 @@ impl PhysicsScene {
                 state.stopping = true;
             }
         }
-        self.damage_zones
+        self.persistent_world
+            .damage_zones
             .get_mut(handle.slot)
             .ok_or("DamageZone Stop payload absent")?
             .started = false;
@@ -178,6 +184,7 @@ impl PhysicsScene {
     ) -> Result<bool, String> {
         let key = self.zone_key(handle)?;
         if self
+            .persistent_world
             .damage_zones
             .get(handle.slot)
             .ok_or("DamageZone Stop payload absent")?
@@ -185,7 +192,7 @@ impl PhysicsScene {
         {
             return Ok(false);
         }
-        if let Some(state) = self.damage_zone_effects.get(&key) {
+        if let Some(state) = self.persistent_world.damage_zone_effects.get(&key) {
             if !state.stopping {
                 return Ok(false);
             }
@@ -195,7 +202,7 @@ impl PhysicsScene {
                 return Ok(false);
             }
         }
-        self.damage_zone_effects.remove(&key);
+        self.persistent_world.damage_zone_effects.remove(&key);
         Ok(true)
     }
     pub(in crate::app) fn deinitialize_damage_zone(
@@ -203,11 +210,12 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let key = self.zone_key(handle)?;
-        if self.damage_zone_effects.contains_key(&key) {
+        if self.persistent_world.damage_zone_effects.contains_key(&key) {
             return Err("DamageZone sensor deinit precedes FX acknowledgement".into());
         }
         let mut sensor = std::mem::take(
             &mut self
+                .persistent_world
                 .damage_zones
                 .get_mut(handle.slot)
                 .ok_or("DamageZone sensor payload absent")?
@@ -217,6 +225,7 @@ impl PhysicsScene {
         //on every outcome. No copied tickets, second shape or substitute owner.
         let result = self.retire_occluded_sensor_queries(&mut sensor);
         let zone = self
+            .persistent_world
             .damage_zones
             .get_mut(handle.slot)
             .ok_or("DamageZone sensor payload vanished")?;
@@ -231,13 +240,14 @@ impl PhysicsScene {
         live: &LiveEntities,
         marker: i32,
     ) -> Result<(), String> {
-        for position in 0..self.damage_zones.roster.sorted_start as usize {
+        for position in 0..self.persistent_world.damage_zones.roster.sorted_start as usize {
             let handle = ComponentHandle {
                 class_id: self.entity_registry.classes[18],
-                slot: self.damage_zones.roster.indices[position],
+                slot: self.persistent_world.damage_zones.roster.indices[position],
             };
             let key = self.zone_key(handle)?;
             let zone = self
+                .persistent_world
                 .damage_zones
                 .get(handle.slot)
                 .ok_or("DamageZone update payload absent")?;
@@ -247,15 +257,20 @@ impl PhysicsScene {
             //39d6e1's166830 is a returning diagnostic stub. Assembly sets
             //BPL=1, still advances/submits normally, then posts ordinary Remove
             //at39d7ca/39d7cf. It neither panics nor skips the accepted frame.
-            let fx_missing = self.damage_zone_effects.get(&key).is_some_and(|state| {
-                !state.stopping && super::super::usable_effects::effect_completed(&state.ticket)
-            });
+            let fx_missing = self
+                .persistent_world
+                .damage_zone_effects
+                .get(&key)
+                .is_some_and(|state| {
+                    !state.stopping && super::super::usable_effects::effect_completed(&state.ticket)
+                });
             let index = zone.owner.entity.ok_or("DamageZone update entity absent")?;
             let id = self.entity_registry.entities[index].shared;
             let delta = world
                 .resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
                 .entity_delta(id)?;
             let zone = self
+                .persistent_world
                 .damage_zones
                 .get_mut(handle.slot)
                 .ok_or("DamageZone update payload vanished")?;
@@ -269,7 +284,8 @@ impl PhysicsScene {
                     .set_origin(self.entity_registry.entities[index].frame.pose.position);
                 let mut sensor = std::mem::take(&mut zone.sensor);
                 let result = self.submit_occluded_sensor(live, &mut sensor);
-                self.damage_zones
+                self.persistent_world
+                    .damage_zones
                     .get_mut(handle.slot)
                     .ok_or("DamageZone sensor payload vanished")?
                     .sensor = sensor;
@@ -277,6 +293,7 @@ impl PhysicsScene {
             }
             if fx_missing
                 && !self
+                    .persistent_world
                     .damage_zones
                     .get(handle.slot)
                     .ok_or("DamageZone removal payload vanished")?
@@ -294,12 +311,13 @@ impl PhysicsScene {
         events: &mut crate::gameplay::entity_events::EntityEvents,
         marker: i32,
     ) -> Result<(), String> {
-        for position in 0..self.damage_zones.roster.sorted_start as usize {
+        for position in 0..self.persistent_world.damage_zones.roster.sorted_start as usize {
             let handle = ComponentHandle {
                 class_id: self.entity_registry.classes[18],
-                slot: self.damage_zones.roster.indices[position],
+                slot: self.persistent_world.damage_zones.roster.indices[position],
             };
             let zone = self
+                .persistent_world
                 .damage_zones
                 .get_mut(handle.slot)
                 .ok_or("DamageZone gather payload absent")?;
@@ -312,13 +330,15 @@ impl PhysicsScene {
             }
             let mut sensor = std::mem::take(&mut zone.sensor);
             let result = self.gather_occluded_sensor(live, &mut sensor);
-            self.damage_zones
+            self.persistent_world
+                .damage_zones
                 .get_mut(handle.slot)
                 .ok_or("DamageZone gather payload vanished")?
                 .sensor = sensor;
             result?;
             let sensor = std::mem::take(
                 &mut self
+                    .persistent_world
                     .damage_zones
                     .get_mut(handle.slot)
                     .ok_or("DamageZone result payload absent")?
@@ -331,7 +351,7 @@ impl PhysicsScene {
                             .into(),
                     );
                 }
-                let player = self.damage_player.map(|player| player.id);
+                let player = self.persistent_world.damage_player.map(|player| player.id);
                 let targets = sensor
                     .results()
                     .iter()
@@ -342,12 +362,14 @@ impl PhysicsScene {
                         is_player: Some(id) == player,
                         eligible: true,
                     });
-                self.damage_zones
+                self.persistent_world
+                    .damage_zones
                     .get_mut(handle.slot)
                     .ok_or("DamageZone selection payload absent")?
                     .select(targets, |min, max| random(world, min, max))
             })();
-            self.damage_zones
+            self.persistent_world
+                .damage_zones
                 .get_mut(handle.slot)
                 .ok_or("DamageZone result payload vanished")?
                 .sensor = sensor;
@@ -355,10 +377,14 @@ impl PhysicsScene {
             if let Some(selection) = selected {
                 let target = selection.key;
                 let zone = self
+                    .persistent_world
                     .damage_zones
                     .get(handle.slot)
                     .ok_or("DamageZone selected payload absent")?;
-                let player = self.damage_player.is_some_and(|owner| owner.id == target);
+                let player = self
+                    .persistent_world
+                    .damage_player
+                    .is_some_and(|owner| owner.id == target);
                 let declaration = if player {
                     zone.definition.player_damage.as_ref()
                 } else {
@@ -392,14 +418,16 @@ impl PhysicsScene {
                         self.damage_entity(live, events, target, &params)?;
                     }
                 }
-                self.damage_zones
+                self.persistent_world
+                    .damage_zones
                     .get_mut(handle.slot)
                     .ok_or("DamageZone interval payload absent")?
                     .finish_selection(selection.available_count, |min, max| {
                         random(world, min, max)
                     })?;
             }
-            self.damage_zones
+            self.persistent_world
+                .damage_zones
                 .get_mut(handle.slot)
                 .ok_or("DamageZone gather payload vanished")?
                 .gather_marker = Some(marker);

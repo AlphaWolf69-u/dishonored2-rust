@@ -207,14 +207,18 @@ impl PhysicsScene {
                 basis: axis.to_cols_array_2d(),
             },
         );
-        let previous = self.document_hierarchy.external_joints.insert(
-            (index, joint),
-            crate::gameplay::reference_frame::bind(
-                ReferenceFrame::default(),
-                local_position,
-                local_rotation,
-            ),
-        );
+        let previous = self
+            .persistent_world
+            .document_hierarchy
+            .external_joints
+            .insert(
+                (index, joint),
+                crate::gameplay::reference_frame::bind(
+                    ReferenceFrame::default(),
+                    local_position,
+                    local_rotation,
+                ),
+            );
         let result = self.bind_entity(
             live,
             child,
@@ -234,17 +238,20 @@ impl PhysicsScene {
         );
         if result.is_err()
             && !self
+                .persistent_world
                 .document_hierarchy
                 .bindings
                 .iter()
                 .any(|binding| binding.parent == index && binding.joint == joint)
         {
             if let Some(previous) = previous {
-                self.document_hierarchy
+                self.persistent_world
+                    .document_hierarchy
                     .external_joints
                     .insert((index, joint), previous);
             } else {
-                self.document_hierarchy
+                self.persistent_world
+                    .document_hierarchy
                     .external_joints
                     .remove(&(index, joint));
             }

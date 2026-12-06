@@ -142,7 +142,9 @@ impl PhysicsScene {
             .publish(pose, velocities, clock.frame_marker());
         self.entity_registry.entities[index].frame.pose = pose;
         self.entity_registry.entities[index].frame.velocities = velocities;
-        for (&(parent, joint), frame) in &mut self.document_hierarchy.external_joints {
+        for (&(parent, joint), frame) in
+            &mut self.persistent_world.document_hierarchy.external_joints
+        {
             if parent == index {
                 *frame = player.reference_local_joint(joint)?;
             }

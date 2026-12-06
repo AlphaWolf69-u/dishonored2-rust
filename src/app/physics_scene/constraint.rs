@@ -101,7 +101,12 @@ impl PhysicsScene {
         let id = self.entity_registry.entities[index].shared;
         // Level preparation has staged the Breakable and its chunks here.
         // The client starts the component later, after those chunks exist.
-        if !self.prepared_breakables.iter().any(|plan| plan.actor == id) {
+        if !self
+            .persistent_world
+            .prepared_breakables
+            .iter()
+            .any(|plan| plan.actor == id)
+        {
             return Ok(None);
         }
         self.keyframe_articulated_shape(index, events)?;

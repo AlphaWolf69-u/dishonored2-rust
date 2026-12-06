@@ -12,6 +12,7 @@ impl PhysicsScene {
             return Err("SoundVolumeControl class differs".into());
         }
         let component = self
+            .persistent_world
             .sound_volumes
             .get(handle.slot)
             .ok_or("SoundVolumeControl initialization slot absent")?;
@@ -40,6 +41,7 @@ impl PhysicsScene {
             .lock()
             .map_err(|_| "SoundVolumeControl acoustic world poisoned")?;
         let component = self
+            .persistent_world
             .sound_volumes
             .get_mut(handle.slot)
             .ok_or("SoundVolumeControl slot retired during initialization")?;

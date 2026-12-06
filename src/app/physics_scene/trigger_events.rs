@@ -394,7 +394,7 @@ impl PhysicsScene {
                 live.trigger_untouch(target, other)?;
             }
             if was_touching != live.trigger_is_touching(target, other)? {
-                self.trigger_notices.push(Notice {
+                self.persistent_world.trigger_notices.push(Notice {
                     trigger: target,
                     other,
                     entered,
@@ -478,8 +478,12 @@ pub(in crate::app) fn player_overlaps(
     let Some(player) = player.player.as_ref() else {
         return Ok(());
     };
-    let mut state = scene.player_triggers.take().unwrap_or_default();
+    let mut state = scene
+        .persistent_world
+        .player_triggers
+        .take()
+        .unwrap_or_default();
     let result = scene.player_trigger_overlap(&mut state, &fx, &mut live, &mut events, player);
-    scene.player_triggers = Some(state);
+    scene.persistent_world.player_triggers = Some(state);
     result.map_err(Into::into)
 }

@@ -1,0 +1,35 @@
+//! Persistent world/component state owner for save/load and runtime dispatch.
+use super::*;
+
+#[allow(private_interfaces)]
+pub(super) struct PersistentWorldState {
+    pub(super) breakables: ComponentPool<breakable::BreakableComponent>,
+    pub(super) pending_breakable_journals: breakable::PendingJournals,
+    pub(super) prepared_breakables: Vec<crate::app::runtime_entities::PreparedBreakable>,
+    pub(super) prepared_sound_volumes: Vec<crate::app::runtime_entities::PreparedSoundVolume>,
+    pub(super) prepared_openables: Vec<openable::Prepared>,
+    pub(super) openable_uses_pending: bool,
+    pub(super) openable_updates_pending: bool,
+    pub(super) sound_volumes: ComponentPool<crate::gameplay::sound::volume_control::Component>,
+    pub(super) damage_zones: ComponentPool<crate::gameplay::damage_zone::Component>,
+    pub(super) flammables: ComponentPool<flammable::Component>,
+    pub(super) ignitions: std::collections::VecDeque<ComponentHandle>,
+    pub(super) trigger_notices: Vec<trigger_events::Notice>,
+    pub(super) player_triggers: Option<Box<trigger_events::PlayerTriggers>>,
+    pub(super) flash_surfaces: ComponentPool<flash_surfaces::Surface>,
+    pub(super) interactive_maps: ComponentPool<flash_surfaces::Map>,
+    pub(super) cooking_surfaces: ComponentPool<flash_surfaces::Surface>,
+    pub(super) openables: ComponentPool<openable::Component>,
+    pub(super) retargeters: ComponentPool<retargeting::Component>,
+    pub(super) fx_components: ComponentPool<fx_component::Component>,
+    pub(super) whale_oil_tanks: ComponentPool<whale_oil_tank::Component>,
+    pub(super) prepared_whale_oil_tanks: Vec<whale_oil_tank::Prepared>,
+    pub(super) whale_oil_tank_updates_pending: bool,
+    pub(super) fx_publications: Vec<crate::gameplay::pickable_component::CheckedComponent>,
+    pub(super) damage_zone_effects: HashMap<(u64, u32), damage_zone::FxState>,
+    pub(super) document_hierarchy: document_hierarchy::DocumentHierarchy,
+    pub(super) health: ComponentPool<damage::HealthComponent>,
+    pub(super) health_doors: ComponentPool<damage::DoorHealthComponent>,
+    pub(super) damage_player: Option<damage::PlayerDamageContext>,
+    pub(super) contact_damage: HashMap<usize, contact_damage::Source>,
+}

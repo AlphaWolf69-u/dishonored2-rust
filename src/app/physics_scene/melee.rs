@@ -608,6 +608,7 @@ impl PhysicsScene {
                 .is_some_and(|handle| handle.class_id == self.entity_registry.classes[16])
             {
                 let player = self
+                    .persistent_world
                     .damage_player
                     .ok_or("melee HealthDoor requires the actual Player damage context")?;
                 let can_break = player.id == attacker

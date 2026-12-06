@@ -364,6 +364,7 @@ impl PhysicsScene {
         let animation = self.animations.get(slot).ok_or("AnimBase payload absent")?;
         let mut schedule = false;
         for binding in self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
@@ -379,6 +380,7 @@ impl PhysicsScene {
                 .ok_or("AnimBase bound joint matrix absent")?;
             let frame = Self::joint_frame(matrix);
             let current = self
+                .persistent_world
                 .document_hierarchy
                 .external_joints
                 .entry((parent, binding.joint));

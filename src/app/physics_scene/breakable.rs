@@ -179,6 +179,7 @@ impl PhysicsScene {
                 continue;
             }
             let component = self
+                .persistent_world
                 .breakables
                 .get(handle.slot)
                 .ok_or("Breakable diagnostic payload absent")?;
@@ -199,6 +200,7 @@ impl PhysicsScene {
 
     fn refresh_breakable_journal(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self
+            .persistent_world
             .breakables
             .get(handle.slot)
             .ok_or("Breakable journal owner absent")?;
@@ -206,7 +208,7 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("Breakable journal owner unlinked")?;
-        self.pending_breakable_journals.refresh(
+        self.persistent_world.pending_breakable_journals.refresh(
             entity,
             handle,
             component.owner.generation,
@@ -227,7 +229,7 @@ impl PhysicsScene {
                 if handle.class_id != self.entity_registry.classes[11] {
                     continue;
                 }
-                let Some(component) = self.breakables.get(handle.slot) else {
+                let Some(component) = self.persistent_world.breakables.get(handle.slot) else {
                     continue;
                 };
                 let distance = entity
@@ -287,7 +289,7 @@ impl PhysicsScene {
         )?;
         let handle = ComponentFactory {
             declaration: &declaration,
-            pool: &mut self.breakables,
+            pool: &mut self.persistent_world.breakables,
             registry,
             grow_one_at_a_time: false,
         }
@@ -340,6 +342,7 @@ impl PhysicsScene {
     /// central factory installs each generation with install_breakable_chunk.
     pub(super) fn initialize_breakable(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable initialization slot absent")?;
@@ -356,6 +359,7 @@ impl PhysicsScene {
         entity: EntityId,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable chunk owner absent")?;
@@ -424,6 +428,7 @@ impl PhysicsScene {
             })
             .transpose()?;
         let component = self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable Start slot absent")?;
@@ -464,6 +469,7 @@ impl PhysicsScene {
             .ok_or("breakable Stop owner absent")?;
         let id = self.entity_registry.entities[index].shared;
         let component = self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable Stop slot absent")?;
@@ -513,6 +519,7 @@ impl PhysicsScene {
             return Err("breakable callback owner/handler mismatch".into());
         }
         let component = self
+            .persistent_world
             .breakables
             .get(handle.slot)
             .ok_or("breakable callback slot absent")?;
@@ -558,6 +565,7 @@ impl PhysicsScene {
             _ => return Err("breakable callback lacks its actual typed damage payload".into()),
         };
         let result = self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable callback disappeared")?
@@ -595,6 +603,7 @@ impl PhysicsScene {
             return Ok(false);
         };
         let component = self
+            .persistent_world
             .breakables
             .get(handle.slot)
             .ok_or("Breakable amount prediction absent")?;
@@ -635,7 +644,8 @@ impl PhysicsScene {
         if thrown {
             self.set_whale_oil_tank_thrown(live, id, true)?;
         }
-        self.breakables
+        self.persistent_world
+            .breakables
             .get_mut(handle.slot)
             .ok_or("breakable thrown slot absent")?
             .runtime
@@ -658,7 +668,8 @@ impl PhysicsScene {
                     .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
                     .filter(|handle| handle.class_id == self.entity_registry.classes[11])
                     .any(|handle| {
-                        self.breakables
+                        self.persistent_world
+                            .breakables
                             .get(handle.slot)
                             .is_some_and(|component| component.runtime.pending().is_some())
                     })
@@ -674,7 +685,8 @@ impl PhysicsScene {
     }
     #[inline(never)]
     fn pending_breakable_effect_indexed(&self) -> Option<(ComponentHandle, u32, &Effect)> {
-        self.pending_breakable_journals
+        self.persistent_world
+            .pending_breakable_journals
             .entities
             .iter()
             .find_map(|(&index, pending)| {
@@ -692,7 +704,7 @@ impl PhysicsScene {
                         if handle.class_id != self.entity_registry.classes[11] {
                             return None;
                         }
-                        let component = self.breakables.get(handle.slot)?;
+                        let component = self.persistent_world.breakables.get(handle.slot)?;
                         if component.owner.entity != Some(index)
                             || component.owner.generation != *generation
                         {
@@ -708,6 +720,7 @@ impl PhysicsScene {
         generation: u32,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("breakable effect owner absent")?;
@@ -737,6 +750,7 @@ impl PhysicsScene {
             return Ok(Vec::new());
         };
         let runtime = &mut self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("retiring Breakable payload absent")?
@@ -766,6 +780,7 @@ impl PhysicsScene {
             return Ok(true);
         };
         let runtime = &mut self
+            .persistent_world
             .breakables
             .get_mut(handle.slot)
             .ok_or("retiring Breakable payload absent")?
@@ -800,7 +815,8 @@ impl PhysicsScene {
             .filter_map(|&packed| ComponentHandle::from_packed(packed).ok())
             .find(|handle| handle.class_id == self.entity_registry.classes[11])
             .ok_or("Breakable destructor component absent")?;
-        self.breakables
+        self.persistent_world
+            .breakables
             .get_mut(handle.slot)
             .ok_or("Breakable destructor payload absent")?
             .runtime
@@ -854,6 +870,7 @@ impl PhysicsScene {
             return Err("Breakable owner component absent".into());
         };
         let Some(checked) = self
+            .persistent_world
             .breakables
             .get(handle.slot)
             .ok_or("Breakable Stop payload absent")?
@@ -1054,6 +1071,7 @@ impl PhysicsScene {
             .get(handle.slot)
             .ok_or("Breakable bound actor absent")?;
         let placement = self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
@@ -1102,6 +1120,7 @@ impl PhysicsScene {
             .find_component([self.entity_registry.classes[11]; 2], [0x20, 0], lookup)?
             .ok_or("Breakable sound callback has no actual Breakable owner")?;
         let Some(checked) = self
+            .persistent_world
             .breakables
             .get(handle.slot)
             .ok_or("Breakable sound payload absent")?
@@ -1113,6 +1132,7 @@ impl PhysicsScene {
             return Err("Breakable sound reference class differs".into());
         }
         let component = self
+            .persistent_world
             .sound_volumes
             .get_mut(checked.handle.slot)
             .ok_or("Breakable SoundVolumeControl retired")?;
@@ -1158,6 +1178,7 @@ impl PhysicsScene {
             return Err("rigid instigator target generation stale".into());
         }
         let enabled = self
+            .persistent_world
             .damage_player
             .is_some_and(|player| player.id == culprit);
         let index = *self

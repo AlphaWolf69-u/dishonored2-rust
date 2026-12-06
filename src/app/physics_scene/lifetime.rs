@@ -886,6 +886,7 @@ impl Host<'_> {
         if handle.class_id == self.scene.entity_registry.classes[60] {
             return Ok(self
                 .scene
+                .persistent_world
                 .whale_oil_tanks
                 .get(handle.slot)
                 .ok_or("WhaleOilTank callback gate payload absent")?
@@ -1268,6 +1269,7 @@ impl ComponentLifecycleWorld for Host<'_> {
         if handle.class_id == self.scene.entity_registry.classes[17] {
             self.scene.start(handle, registry)?;
             self.scene
+                .persistent_world
                 .sound_volumes
                 .get_mut(handle.slot)
                 .ok_or("sound volume Start payload absent")?
@@ -1546,6 +1548,7 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.stop_animation(handle, self.events)?;
         } else if handle.class_id == scene.entity_registry.classes[17] {
             scene
+                .persistent_world
                 .sound_volumes
                 .get_mut(handle.slot)
                 .ok_or("sound volume Stop payload absent")?
@@ -1695,6 +1698,7 @@ impl ComponentReleaseWorld for Host<'_> {
         if handle.class_id == self.scene.entity_registry.classes[11]
             && self
                 .scene
+                .persistent_world
                 .breakables
                 .get(handle.slot)
                 .is_some_and(|component| component.runtime.pending().is_some())
@@ -1799,6 +1803,7 @@ impl ComponentReleaseWorld for Host<'_> {
         if handle.class_id == self.scene.entity_registry.classes[17] {
             let component = self
                 .scene
+                .persistent_world
                 .sound_volumes
                 .get_mut(handle.slot)
                 .ok_or("sound volume Deinitialize payload absent")?;
@@ -2087,10 +2092,15 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.entity_registry.classes[10] {
             entity.components.release(
                 handle,
-                scene.health.get_mut(handle.slot).ok_or("health absent")?,
+                scene
+                    .persistent_world
+                    .health
+                    .get_mut(handle.slot)
+                    .ok_or("health absent")?,
             )
         } else if handle.class_id == scene.entity_registry.classes[11] {
             let component = scene
+                .persistent_world
                 .breakables
                 .get_mut(handle.slot)
                 .ok_or("Breakable shutdown payload absent")?;
@@ -2133,6 +2143,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .health_doors
                     .get_mut(handle.slot)
                     .ok_or("door health absent")?,
@@ -2141,6 +2152,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .sound_volumes
                     .get_mut(handle.slot)
                     .ok_or("sound volume absent")?,
@@ -2220,6 +2232,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .flash_surfaces
                     .get_mut(handle.slot)
                     .ok_or("FlashSurface absent")?,
@@ -2228,6 +2241,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .interactive_maps
                     .get_mut(handle.slot)
                     .ok_or("InteractiveMap absent")?,
@@ -2236,6 +2250,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .cooking_surfaces
                     .get_mut(handle.slot)
                     .ok_or("GrenadeCooking absent")?,
@@ -2244,6 +2259,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .openables
                     .get_mut(handle.slot)
                     .ok_or("Openable absent")?,
@@ -2252,6 +2268,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .retargeters
                     .get_mut(handle.slot)
                     .ok_or("Retargeting absent")?,
@@ -2260,6 +2277,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .fx_components
                     .get_mut(handle.slot)
                     .ok_or("CpntFX absent")?,
@@ -2268,6 +2286,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .whale_oil_tanks
                     .get_mut(handle.slot)
                     .ok_or("WhaleOilTank absent")?,
@@ -2276,6 +2295,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .damage_zones
                     .get_mut(handle.slot)
                     .ok_or("DamageZone absent")?,
@@ -2284,6 +2304,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .persistent_world
                     .flammables
                     .get_mut(handle.slot)
                     .ok_or("Flammable absent")?,
@@ -2449,16 +2470,20 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.entity_registry.classes[9] {
             scene.ai_crew.factions.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[10] {
-            scene.health.release(handle.slot)?;
+            scene.persistent_world.health.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[11] {
             let generation = scene
+                .persistent_world
                 .breakables
                 .get(handle.slot)
                 .ok_or("Breakable release payload absent")?
                 .owner
                 .generation;
-            scene.breakables.release(handle.slot)?;
-            scene.pending_breakable_journals.forget(handle, generation);
+            scene.persistent_world.breakables.release(handle.slot)?;
+            scene
+                .persistent_world
+                .pending_breakable_journals
+                .forget(handle, generation);
         } else if handle.class_id == scene.entity_registry.classes[13] {
             scene.release_projectile_interface(handle)?;
             scene.projectiles.release(handle.slot)?;
@@ -2469,9 +2494,9 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.entity_registry.classes[15] {
             scene.animations.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[16] {
-            scene.health_doors.release(handle.slot)?;
+            scene.persistent_world.health_doors.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[17] {
-            scene.sound_volumes.release(handle.slot)?;
+            scene.persistent_world.sound_volumes.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[19] {
             scene.grenades.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[21] {
@@ -2489,23 +2514,32 @@ impl ComponentReleaseWorld for Host<'_> {
         } else if handle.class_id == scene.entity_registry.classes[51] {
             scene.ai_crew.dynamic_search_spots.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[52] {
-            scene.flash_surfaces.release(handle.slot)?;
+            scene.persistent_world.flash_surfaces.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[53] {
-            scene.interactive_maps.release(handle.slot)?;
+            scene
+                .persistent_world
+                .interactive_maps
+                .release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[54] {
-            scene.cooking_surfaces.release(handle.slot)?;
+            scene
+                .persistent_world
+                .cooking_surfaces
+                .release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[55] {
-            scene.openables.release(handle.slot)?;
+            scene.persistent_world.openables.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[56] {
-            scene.retargeters.release(handle.slot)?;
+            scene.persistent_world.retargeters.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[57] {
-            scene.fx_components.release(handle.slot)?;
+            scene.persistent_world.fx_components.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[60] {
-            scene.whale_oil_tanks.release(handle.slot)?;
+            scene
+                .persistent_world
+                .whale_oil_tanks
+                .release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[18] {
-            scene.damage_zones.release(handle.slot)?;
+            scene.persistent_world.damage_zones.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[63] {
-            scene.flammables.release(handle.slot)?;
+            scene.persistent_world.flammables.release(handle.slot)?;
         } else {
             return Err("physics pool release class is unsupported".into());
         }

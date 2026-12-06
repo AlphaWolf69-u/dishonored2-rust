@@ -162,6 +162,7 @@ impl PhysicsScene {
             return Err("Openable Use subscription differs".into());
         }
         let component = self
+            .persistent_world
             .openables
             .get_mut(handle.slot)
             .ok_or("Openable Use component absent")?;
@@ -219,7 +220,7 @@ impl PhysicsScene {
             linked_done: false,
             linked_occlusion_done: false,
         });
-        self.openable_uses_pending = true;
+        self.persistent_world.openable_uses_pending = true;
         Ok(())
     }
     ///Bevy callback borrowing bridge: execute accepted96 calls at the same
@@ -233,16 +234,17 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         self.process_usable_uses(world, live, events)?;
-        if !self.openable_uses_pending {
+        if !self.persistent_world.openable_uses_pending {
             return Ok(());
         }
-        for position in 0..self.openables.allocated_count() {
-            let slot = self.openables.roster.indices[position];
+        for position in 0..self.persistent_world.openables.allocated_count() {
+            let slot = self.persistent_world.openables.roster.indices[position];
             let handle = ComponentHandle {
                 class_id: self.entity_registry.classes[55],
                 slot,
             };
             while let Some(request) = self
+                .persistent_world
                 .openables
                 .get(slot)
                 .and_then(|component| component.uses.front())
@@ -251,6 +253,7 @@ impl PhysicsScene {
                 if !request.local_done {
                     self.use_openable(world, live, events, handle, instigator)?;
                     let component = self
+                        .persistent_world
                         .openables
                         .get_mut(slot)
                         .ok_or("Openable use component retired")?;
@@ -261,6 +264,7 @@ impl PhysicsScene {
                         .local_done = true;
                 }
                 if !self
+                    .persistent_world
                     .openables
                     .get(slot)
                     .ok_or("Openable use component retired")?
@@ -271,6 +275,7 @@ impl PhysicsScene {
                 {
                     self.update_openable_occlusion(world, live, handle)?;
                     let component = self
+                        .persistent_world
                         .openables
                         .get_mut(slot)
                         .ok_or("Openable use component retired")?;
@@ -281,6 +286,7 @@ impl PhysicsScene {
                         .local_occlusion_done = true;
                 }
                 let component = self
+                    .persistent_world
                     .openables
                     .get(slot)
                     .ok_or("Openable use component retired")?;
@@ -296,6 +302,7 @@ impl PhysicsScene {
                         }
                     }
                     let component = self
+                        .persistent_world
                         .openables
                         .get_mut(slot)
                         .ok_or("Openable use component retired")?;
@@ -306,6 +313,7 @@ impl PhysicsScene {
                         .linked_done = true;
                 }
                 if !self
+                    .persistent_world
                     .openables
                     .get(slot)
                     .ok_or("Openable use component retired")?
@@ -315,6 +323,7 @@ impl PhysicsScene {
                     .linked_occlusion_done
                 {
                     if let Some(linked) = self
+                        .persistent_world
                         .openables
                         .get(slot)
                         .ok_or("Openable use component retired")?
@@ -325,6 +334,7 @@ impl PhysicsScene {
                         }
                     }
                     let component = self
+                        .persistent_world
                         .openables
                         .get_mut(slot)
                         .ok_or("Openable use component retired")?;
@@ -335,6 +345,7 @@ impl PhysicsScene {
                         .linked_occlusion_done = true;
                 }
                 let component = self
+                    .persistent_world
                     .openables
                     .get_mut(slot)
                     .ok_or("Openable use component retired")?;
@@ -344,7 +355,7 @@ impl PhysicsScene {
                     .ok_or("Openable use request retired")?;
             }
         }
-        self.openable_uses_pending = false;
+        self.persistent_world.openable_uses_pending = false;
         Ok(())
     }
     fn use_openable(
@@ -362,6 +373,7 @@ impl PhysicsScene {
             return Err("Openable NPC Use needs the actual NPC door-action owner74dd50".into());
         }
         let component = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .ok_or("Openable Use payload absent")?;
@@ -407,7 +419,11 @@ impl PhysicsScene {
             )
         };
         if has_key {
-            let component = self.openables.get_mut(handle.slot).unwrap();
+            let component = self
+                .persistent_world
+                .openables
+                .get_mut(handle.slot)
+                .unwrap();
             component.locked = false;
             //74c5c0 unlocks and returns to Closed on this press; it does not
             //invent an opening or play the locked animation after success.
@@ -424,9 +440,12 @@ impl PhysicsScene {
                 });
             }
         } else {
-            self.openables.get_mut(handle.slot).unwrap().state =
-                State::Animated { opened, direction };
-            self.openable_updates_pending = true;
+            self.persistent_world
+                .openables
+                .get_mut(handle.slot)
+                .unwrap()
+                .state = State::Animated { opened, direction };
+            self.persistent_world.openable_updates_pending = true;
             self.post_openable_alias(handle, alias, PlayMode::AndStay)?;
         }
         self.entity_flags_d4[index] |= 4;
@@ -442,13 +461,14 @@ impl PhysicsScene {
         world: &mut bevy::prelude::World,
         live: &LiveEntities,
     ) -> Result<(), String> {
-        if !self.openable_updates_pending {
+        if !self.persistent_world.openable_updates_pending {
             return Ok(());
         }
         let mut pending = false;
-        for position in 0..self.openables.allocated_count() {
-            let slot = self.openables.roster.indices[position];
+        for position in 0..self.persistent_world.openables.allocated_count() {
+            let slot = self.persistent_world.openables.roster.indices[position];
             let component = self
+                .persistent_world
                 .openables
                 .get(slot)
                 .ok_or("Openable roster payload absent")?;
@@ -458,12 +478,16 @@ impl PhysicsScene {
             let child = component.child.ok_or("Openable running child absent")?;
             if component.command_pending {
                 self.publish_animation_binding_joints(child)?;
-                self.openables.get_mut(slot).unwrap().command_pending = false;
+                self.persistent_world
+                    .openables
+                    .get_mut(slot)
+                    .unwrap()
+                    .command_pending = false;
             }
-            let state = self.openables.get(slot).unwrap().state;
+            let state = self.persistent_world.openables.get(slot).unwrap().state;
             if let State::Animated { opened, direction } = state {
                 if !self.animation_playing(child)? {
-                    self.openables.get_mut(slot).unwrap().state = if opened {
+                    self.persistent_world.openables.get_mut(slot).unwrap().state = if opened {
                         State::Opened { direction }
                     } else {
                         State::Closed
@@ -481,11 +505,11 @@ impl PhysicsScene {
                 )?;
             }
         }
-        self.openable_updates_pending = pending;
+        self.persistent_world.openable_updates_pending = pending;
         Ok(())
     }
     fn openables_active(&self) -> bool {
-        self.openable_updates_pending || self.static_usable_updates_pending
+        self.persistent_world.openable_updates_pending || self.static_usable_updates_pending
     }
     pub(in crate::app) fn prepare_placed_openables(
         &mut self,
@@ -571,7 +595,7 @@ impl PhysicsScene {
                 child
             };
             let scope = Arc::from(format!("openable:{}:{actor:?}", self.owner_id));
-            self.prepared_openables.push(Prepared {
+            self.persistent_world.prepared_openables.push(Prepared {
                 actor,
                 definition: binding.definition,
                 animated,
@@ -584,7 +608,7 @@ impl PhysicsScene {
         Ok(())
     }
     pub(in crate::app) fn take_prepared_openables(&mut self) -> Vec<Prepared> {
-        std::mem::take(&mut self.prepared_openables)
+        std::mem::take(&mut self.persistent_world.prepared_openables)
     }
     pub(in crate::app) fn admit_prepared_openables(
         &mut self,
@@ -651,7 +675,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.openables,
+            pool: &mut self.persistent_world.openables,
             registry,
             grow_one_at_a_time: false,
         }
@@ -680,6 +704,7 @@ impl PhysicsScene {
     }
     fn checked_openable(&self, checked: CheckedComponent) -> Result<&Component, String> {
         let component = self
+            .persistent_world
             .openables
             .get(checked.handle.slot)
             .ok_or("Openable component absent")?;
@@ -699,6 +724,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .ok_or("Openable Initialize payload absent")?;
@@ -738,7 +764,11 @@ impl PhysicsScene {
                 parent,
             )?;
             //Journal immediately; a later failure must never spawn twice.
-            self.openables.get_mut(handle.slot).unwrap().child = Some(child);
+            self.persistent_world
+                .openables
+                .get_mut(handle.slot)
+                .unwrap()
+                .child = Some(child);
             live.set_owner(child, Some(parent))?;
             live.set_ai_world_index(child, live.ai_world_index(parent)?)?;
         }
@@ -768,7 +798,11 @@ impl PhysicsScene {
                 };
             }
         }
-        let component = self.openables.get_mut(handle.slot).unwrap();
+        let component = self
+            .persistent_world
+            .openables
+            .get_mut(handle.slot)
+            .unwrap();
         component.linked = linked;
         component.initial = initial;
         component.owner.mark_initialized();
@@ -783,6 +817,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .ok_or("Openable Start payload absent")?;
@@ -887,6 +922,7 @@ impl PhysicsScene {
         //74cd90 retains each successfully resolved managed blocker; the
         //presence of that roster, not a guessed entity context, blocks use.
         let linked_definition = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .unwrap()
@@ -908,6 +944,7 @@ impl PhysicsScene {
             }
         }
         let linked_locked = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .unwrap()
@@ -953,7 +990,11 @@ impl PhysicsScene {
             }
         }
         let blocked = !blockers.is_empty();
-        let component = self.openables.get_mut(handle.slot).unwrap();
+        let component = self
+            .persistent_world
+            .openables
+            .get_mut(handle.slot)
+            .unwrap();
         component.aliases = aliases.try_into().map_err(|_| "Openable alias count")?;
         component.blocked = blocked;
         component.blockers = blockers;
@@ -1019,6 +1060,7 @@ impl PhysicsScene {
                     .lock()
                     .map_err(|_| "Openable acoustic world poisoned")?;
                 let value = self
+                    .persistent_world
                     .sound_volumes
                     .get_mut(volume.handle.slot)
                     .ok_or("Openable SoundVolume payload absent")?;
@@ -1041,6 +1083,7 @@ impl PhysicsScene {
         mode: PlayMode,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .ok_or("Openable animation owner absent")?;
@@ -1059,8 +1102,12 @@ impl PhysicsScene {
             )? {
                 return Err("Openable animation rejected by its initialized child".into());
             }
-            self.openables.get_mut(handle.slot).unwrap().command_pending = true;
-            self.openable_updates_pending = true;
+            self.persistent_world
+                .openables
+                .get_mut(handle.slot)
+                .unwrap()
+                .command_pending = true;
+            self.persistent_world.openable_updates_pending = true;
         }
         Ok(())
     }
@@ -1071,6 +1118,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .openables
             .get(handle.slot)
             .ok_or("Openable occlusion owner absent")?;
@@ -1117,6 +1165,7 @@ impl PhysicsScene {
             }
         };
         let value = self
+            .persistent_world
             .sound_volumes
             .get_mut(volume.handle.slot)
             .ok_or("Openable SoundVolume payload absent")?;
@@ -1143,6 +1192,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .openables
             .get_mut(handle.slot)
             .ok_or("Openable Stop payload absent")?;
@@ -1194,6 +1244,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .openables
             .get_mut(handle.slot)
             .ok_or("Openable Deinitialize payload absent")?;
@@ -1246,16 +1297,17 @@ impl PhysicsScene {
             .map(|prompt| prompt.entity.as_str());
         let live = world.get_resource::<LiveEntities>();
         let _=writeln!(report,"\nOpenable owners (focused first, nearest8): focus={focus:?} live_owner={} pending_uses={} pending_updates={} prepared_plans={}",
-            live.is_some(),self.openable_uses_pending,self.openable_updates_pending,self.prepared_openables.len());
+            live.is_some(),self.persistent_world.openable_uses_pending,self.persistent_world.openable_updates_pending,self.persistent_world.prepared_openables.len());
         let mut nearest = Vec::new();
         for &slot in self
+            .persistent_world
             .openables
             .roster
             .indices
             .iter()
-            .take(self.openables.allocated_count())
+            .take(self.persistent_world.openables.allocated_count())
         {
-            let Some(component) = self.openables.get(slot) else {
+            let Some(component) = self.persistent_world.openables.get(slot) else {
                 continue;
             };
             let Some(entity) = component
@@ -1277,7 +1329,11 @@ impl PhysicsScene {
         }
         nearest.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
         for (_, distance, slot) in nearest.into_iter().take(8) {
-            let component = self.openables.get(slot).expect("same immutable F8 roster");
+            let component = self
+                .persistent_world
+                .openables
+                .get(slot)
+                .expect("same immutable F8 roster");
             let index = component.owner.entity.expect("same immutable F8 owner");
             let entity = &self.entity_registry.entities[index];
             let state = match component.state {
@@ -1317,6 +1373,7 @@ impl PhysicsScene {
                 }
             }
             let bindings = self
+                .persistent_world
                 .document_hierarchy
                 .bindings
                 .iter()

@@ -144,7 +144,7 @@ impl PhysicsScene {
                 )?;
                 let handle = ComponentFactory {
                     declaration: &declaration,
-                    pool: &mut self.flammables,
+                    pool: &mut self.persistent_world.flammables,
                     registry,
                     grow_one_at_a_time: false,
                 }
@@ -181,6 +181,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .flammables
             .get_mut(handle.slot)
             .ok_or("Flammable Initialize payload absent")?;
@@ -209,6 +210,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .flammables
             .get(handle.slot)
             .ok_or("Flammable Deinitialize payload absent")?;
@@ -227,7 +229,9 @@ impl PhysicsScene {
                 },
             );
         }
-        self.ignitions.retain(|queued| *queued != handle);
+        self.persistent_world
+            .ignitions
+            .retain(|queued| *queued != handle);
         Ok(())
     }
 
@@ -246,6 +250,7 @@ impl PhysicsScene {
             return Err("Flammable listener differs".into());
         };
         let component = self
+            .persistent_world
             .flammables
             .get_mut(handle.slot)
             .ok_or("Flammable event component absent")?;
@@ -276,7 +281,7 @@ impl PhysicsScene {
                 .replace(params.attacker.or(params.inflictor))
                 .is_none()
             {
-                self.ignitions.push_back(handle);
+                self.persistent_world.ignitions.push_back(handle);
             }
         }
         Ok(())
@@ -288,12 +293,14 @@ impl PhysicsScene {
         live: &mut LiveEntities,
         events: &mut EntityEvents,
     ) -> Result<(), String> {
-        for _ in 0..self.ignitions.len() {
+        for _ in 0..self.persistent_world.ignitions.len() {
             let handle = *self
+                .persistent_world
                 .ignitions
                 .front()
                 .ok_or("Flammable ignition queue changed")?;
             let component = self
+                .persistent_world
                 .flammables
                 .get(handle.slot)
                 .ok_or("Flammable update payload absent")?;
@@ -312,8 +319,12 @@ impl PhysicsScene {
                 || live.stage(id) != Some(Stage::Spawned)
                 || self.water_at(frame.position)?
             {
-                self.flammables.get_mut(handle.slot).unwrap().pending = None;
-                self.ignitions.pop_front();
+                self.persistent_world
+                    .flammables
+                    .get_mut(handle.slot)
+                    .unwrap()
+                    .pending = None;
+                self.persistent_world.ignitions.pop_front();
                 continue;
             }
             if !definition.burning_midnights.is_empty() {
@@ -364,11 +375,13 @@ impl PhysicsScene {
                 };
                 let mut sounds = sounds;
                 sounds.sort_by_key(|(time_ms, _)| *time_ms);
-                self.flammables
+                self.persistent_world
+                    .flammables
                     .get_mut(handle.slot)
                     .ok_or("Flammable ignition payload disappeared")?
                     .burning_scenes = acquired;
                 let component = self
+                    .persistent_world
                     .flammables
                     .get_mut(handle.slot)
                     .ok_or("Flammable ignition payload disappeared")?;
@@ -393,7 +406,7 @@ impl PhysicsScene {
                     );
                     self.component_lifecycle.gameplay_component_drain = Some(drain);
                     result?;
-                    self.ignitions.rotate_left(1);
+                    self.persistent_world.ignitions.rotate_left(1);
                     continue;
                 }
             }
@@ -421,10 +434,14 @@ impl PhysicsScene {
                     frame,
                 );
             }
-            let component = self.flammables.get_mut(handle.slot).unwrap();
+            let component = self
+                .persistent_world
+                .flammables
+                .get_mut(handle.slot)
+                .unwrap();
             component.burning = true;
             component.pending = None;
-            self.ignitions.pop_front();
+            self.persistent_world.ignitions.pop_front();
         }
         Ok(())
     }
@@ -446,7 +463,7 @@ fn advance_burning_scenes(
         .map(|entity| entity.shared)
         .collect();
     let mut sound_posts = Vec::new();
-    for component in scene.flammables.iter_mut() {
+    for component in scene.persistent_world.flammables.iter_mut() {
         let Some(remaining) = component.burning_remaining.as_mut() else {
             continue;
         };
@@ -544,8 +561,9 @@ pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
         .unwrap_or(0.0);
     if world.get_resource::<PhysicsScene>().is_none_or(|scene| {
         scene.component_lifecycle.retirement.is_some()
-            || (scene.ignitions.is_empty()
+            || (scene.persistent_world.ignitions.is_empty()
                 && !scene
+                    .persistent_world
                     .flammables
                     .iter()
                     .any(|component| component.burning_remaining.is_some()))

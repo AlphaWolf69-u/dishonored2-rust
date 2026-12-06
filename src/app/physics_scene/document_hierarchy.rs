@@ -246,7 +246,8 @@ pub(in crate::app) fn joint_requests(
 
 impl PhysicsScene {
     pub(in crate::app) fn bound_render_entities(&self) -> impl Iterator<Item = &str> {
-        self.document_hierarchy
+        self.persistent_world
+            .document_hierarchy
             .bindings
             .iter()
             .filter(|binding| self.rigid_placements.contains_key(&binding.child))
@@ -264,6 +265,7 @@ impl PhysicsScene {
             .get(child)
             .ok_or("bound document entity absent")?;
         let expected = self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
@@ -284,9 +286,16 @@ impl PhysicsScene {
             }
         }
         for &id in live.children(entity.shared)? {
-            if !self.document_hierarchy.bindings.iter().any(|binding| {
-                binding.parent == child && self.entity_registry.entities[binding.child].shared == id
-            }) {
+            if !self
+                .persistent_world
+                .document_hierarchy
+                .bindings
+                .iter()
+                .any(|binding| {
+                    binding.parent == child
+                        && self.entity_registry.entities[binding.child].shared == id
+                })
+            {
                 return Err("document descendant has no admitted attachment owner".into());
             }
         }
@@ -389,8 +398,8 @@ impl PhysicsScene {
                 .write()
                 .map_err(|_| "bound rigid motion world poisoned")?;
             let world = &mut *world;
-            for slot in 0..self.document_hierarchy.bindings.len() {
-                let binding = &self.document_hierarchy.bindings[slot];
+            for slot in 0..self.persistent_world.document_hierarchy.bindings.len() {
+                let binding = &self.persistent_world.document_hierarchy.bindings[slot];
                 if binding.joint >= 0 {
                     continue;
                 }
@@ -550,21 +559,28 @@ impl PhysicsScene {
                     verified: std::sync::atomic::AtomicU64::new(u64::MAX),
                 });
                 self.entity_flags_d4.push(0);
-                self.document_hierarchy
+                self.persistent_world
+                    .document_hierarchy
                     .ancestors
                     .insert(index, (pose, placements.get(name.as_str()).copied()));
                 indices.insert(name.clone(), index);
             }
             let child = indices[&binding.entity_id];
             let parent = indices[&binding.parent];
-            self.document_hierarchy.ancestors.entry(parent).or_insert((
-                self.entity_registry.entities[parent].frame.pose,
-                placements.get(binding.parent.as_str()).copied(),
-            ));
-            self.document_hierarchy
+            self.persistent_world
+                .document_hierarchy
+                .ancestors
+                .entry(parent)
+                .or_insert((
+                    self.entity_registry.entities[parent].frame.pose,
+                    placements.get(binding.parent.as_str()).copied(),
+                ));
+            self.persistent_world
+                .document_hierarchy
                 .render_frames
                 .insert(parent, self.entity_registry.entities[parent].frame.pose);
-            self.document_hierarchy
+            self.persistent_world
+                .document_hierarchy
                 .render_frames
                 .insert(child, self.entity_registry.entities[child].frame.pose);
             let placement = placements.get(binding.parent.as_str()).copied();
@@ -654,7 +670,8 @@ impl PhysicsScene {
                 .children
                 .try_reserve(1)
                 .map_err(|error| format!("bound actor child list: {error}"))?;
-            self.document_hierarchy
+            self.persistent_world
+                .document_hierarchy
                 .bindings
                 .try_reserve(1)
                 .map_err(|error| format!("bound document roster: {error}"))?;
@@ -671,21 +688,25 @@ impl PhysicsScene {
             actor.binding.orientation = orientation;
             actor.flags |= 0x10;
             self.entity_registry.entities[child].entity_flags |= 0x80;
-            self.document_hierarchy.bindings.push(Binding {
-                child,
-                parent,
-                parent_placement: placement,
-                joint,
-                child_actor: (child_handle, child_generation),
-                parent_actor: (parent_handle, parent_generation),
-                last_render_frame: None,
-            });
+            self.persistent_world
+                .document_hierarchy
+                .bindings
+                .push(Binding {
+                    child,
+                    parent,
+                    parent_placement: placement,
+                    joint,
+                    child_actor: (child_handle, child_generation),
+                    parent_actor: (parent_handle, parent_generation),
+                    last_render_frame: None,
+                });
         }
         eprintln!(
             "DOCUMENT_HIERARCHY phase=prepared bindings={} ancestors={} joints={}",
-            self.document_hierarchy.bindings.len(),
-            self.document_hierarchy.ancestors.len(),
-            self.document_hierarchy
+            self.persistent_world.document_hierarchy.bindings.len(),
+            self.persistent_world.document_hierarchy.ancestors.len(),
+            self.persistent_world
+                .document_hierarchy
                 .bindings
                 .iter()
                 .filter(|binding| binding.joint >= 0)
@@ -702,6 +723,7 @@ impl PhysicsScene {
         child: usize,
     ) -> Result<(), String> {
         let Some(index) = self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
@@ -709,7 +731,7 @@ impl PhysicsScene {
         else {
             return Ok(());
         };
-        let binding = &self.document_hierarchy.bindings[index];
+        let binding = &self.persistent_world.document_hierarchy.bindings[index];
         let child_actor = self.attachment_actor(child, binding.child_actor)?;
         let parent_actor = self.attachment_actor(binding.parent, binding.parent_actor)?;
         let position = self.actors.actors[parent_actor]
@@ -728,14 +750,19 @@ impl PhysicsScene {
         self.entity_registry.entities[child].entity_flags &= !0x80;
         let parent_index = binding.parent;
         let joint = binding.joint;
-        self.document_hierarchy.bindings.remove(index);
+        self.persistent_world
+            .document_hierarchy
+            .bindings
+            .remove(index);
         if !self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
             .any(|binding| binding.parent == parent_index && binding.joint == joint)
         {
-            self.document_hierarchy
+            self.persistent_world
+                .document_hierarchy
                 .external_joints
                 .remove(&(parent_index, joint));
         }
@@ -764,10 +791,15 @@ impl PhysicsScene {
             .retirement
             .as_ref()
             .is_some_and(|retirement| retirement.retained_actors.contains(&(handle, generation)));
-        let bound = self.document_hierarchy.bindings.iter().any(|binding| {
-            (binding.child == entity && binding.child_actor == (handle, generation))
-                || (binding.parent == entity && binding.parent_actor == (handle, generation))
-        });
+        let bound = self
+            .persistent_world
+            .document_hierarchy
+            .bindings
+            .iter()
+            .any(|binding| {
+                (binding.child == entity && binding.child_actor == (handle, generation))
+                    || (binding.parent == entity && binding.parent_actor == (handle, generation))
+            });
         if !linked && !retained && !bound {
             return Err("attachment actor has no live or retiring owner".into());
         }
@@ -782,6 +814,7 @@ impl PhysicsScene {
         entity: usize,
     ) -> Result<(), String> {
         while let Some(child) = self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
@@ -795,12 +828,18 @@ impl PhysicsScene {
     }
 
     pub(super) fn finish_document_hierarchy_retirement(&mut self) -> Result<(), String> {
-        if !self.document_hierarchy.bindings.is_empty() {
+        if !self.persistent_world.document_hierarchy.bindings.is_empty() {
             return Err("document attachments survived entity destruction".into());
         }
-        self.document_hierarchy.ancestors.clear();
-        self.document_hierarchy.render_frames.clear();
-        self.document_hierarchy.external_joints.clear();
+        self.persistent_world.document_hierarchy.ancestors.clear();
+        self.persistent_world
+            .document_hierarchy
+            .render_frames
+            .clear();
+        self.persistent_world
+            .document_hierarchy
+            .external_joints
+            .clear();
         eprintln!("DOCUMENT_HIERARCHY phase=retired bindings=0 ancestors=0 frames=0");
         Ok(())
     }
@@ -817,7 +856,11 @@ impl PhysicsScene {
             return Ok(());
         };
         if self.entity_registry.entities[index].retired
-            || !self.document_hierarchy.ancestors.contains_key(&index)
+            || !self
+                .persistent_world
+                .document_hierarchy
+                .ancestors
+                .contains_key(&index)
         {
             return Ok(());
         }
@@ -848,7 +891,7 @@ impl PhysicsScene {
         pending: &mut super::super::model_motion::ModelMotionBindings,
     ) -> Result<(), String> {
         use crate::gameplay::reference_frame::bind;
-        for (&index, &(initial, placement)) in &self.document_hierarchy.ancestors {
+        for (&index, &(initial, placement)) in &self.persistent_world.document_hierarchy.ancestors {
             // 808880 prefers the parent's actual current render frame. Only
             // a genuinely absent render entity uses the entity frame path.
             let current = if let Some(placement) = placement {
@@ -879,12 +922,13 @@ impl PhysicsScene {
                 self.entity_registry.entities[index].frame.pose
             };
             *self
+                .persistent_world
                 .document_hierarchy
                 .render_frames
                 .get_mut(&index)
                 .ok_or("bound ancestor render frame absent")? = current;
         }
-        for binding in &mut self.document_hierarchy.bindings {
+        for binding in &mut self.persistent_world.document_hierarchy.bindings {
             // Ancestor render owners keep publishing their own motion. Only
             // the actually admitted RigidBody invokes808880 here; base entity
             // ancestors supply dependency frames, never a replacement renderer.
@@ -909,6 +953,7 @@ impl PhysicsScene {
                 return Err("bound render actor absent".into());
             };
             let parent = *self
+                .persistent_world
                 .document_hierarchy
                 .render_frames
                 .get(&binding.parent)
@@ -917,6 +962,7 @@ impl PhysicsScene {
                 bind(parent, actor.binding.offset, actor.binding.orientation)
             } else {
                 let local = if let Some(frame) = self
+                    .persistent_world
                     .document_hierarchy
                     .external_joints
                     .get(&(binding.parent, binding.joint))
@@ -939,6 +985,7 @@ impl PhysicsScene {
                 compose(parent, local)
             };
             *self
+                .persistent_world
                 .document_hierarchy
                 .render_frames
                 .get_mut(&binding.child)
@@ -986,7 +1033,11 @@ pub(in crate::app) fn update_bound_renders(
         return;
     };
     if scene.component_lifecycle.retirement.is_some()
-        || scene.document_hierarchy.bindings.is_empty()
+        || scene
+            .persistent_world
+            .document_hierarchy
+            .bindings
+            .is_empty()
     {
         return;
     }

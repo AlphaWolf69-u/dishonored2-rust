@@ -80,9 +80,9 @@ impl PhysicsScene {
     }
     fn surface(&self, handle: ComponentHandle) -> Result<&Surface, String> {
         let pool = if handle.class_id == self.entity_registry.classes[52] {
-            &self.flash_surfaces
+            &self.persistent_world.flash_surfaces
         } else if handle.class_id == self.entity_registry.classes[54] {
-            &self.cooking_surfaces
+            &self.persistent_world.cooking_surfaces
         } else {
             return Err("world movie component is not a FlashSurface class".into());
         };
@@ -91,9 +91,9 @@ impl PhysicsScene {
     }
     fn surface_mut(&mut self, handle: ComponentHandle) -> Result<&mut Surface, String> {
         let pool = if handle.class_id == self.entity_registry.classes[52] {
-            &mut self.flash_surfaces
+            &mut self.persistent_world.flash_surfaces
         } else if handle.class_id == self.entity_registry.classes[54] {
-            &mut self.cooking_surfaces
+            &mut self.persistent_world.cooking_surfaces
         } else {
             return Err("world movie component is not a FlashSurface class".into());
         };
@@ -206,13 +206,14 @@ impl PhysicsScene {
         let _ = writeln!(
             report,
             "\nWorld FlashSurface owners={} maps={} cooking={} ready={}",
-            self.flash_surfaces.roster.used,
-            self.interactive_maps.roster.used,
-            self.cooking_surfaces.roster.used,
+            self.persistent_world.flash_surfaces.roster.used,
+            self.persistent_world.interactive_maps.roster.used,
+            self.persistent_world.cooking_surfaces.roster.used,
             self.flash_surfaces_ready()
         );
-        for position in
-            0..(self.flash_surfaces.roster.used + self.cooking_surfaces.roster.used) as usize
+        for position in 0..(self.persistent_world.flash_surfaces.roster.used
+            + self.persistent_world.cooking_surfaces.roster.used)
+            as usize
         {
             let Some(key) = self.flash_update_key(position).ok().flatten() else {
                 continue;
@@ -426,11 +427,13 @@ impl PhysicsScene {
         Ok(())
     }
     pub(in crate::app) fn has_flash_surfaces(&self) -> bool {
-        self.flash_surfaces.roster.used != 0 || self.cooking_surfaces.roster.used != 0
+        self.persistent_world.flash_surfaces.roster.used != 0
+            || self.persistent_world.cooking_surfaces.roster.used != 0
     }
     pub(in crate::app) fn flash_surfaces_ready(&self) -> bool {
-        (0..(self.flash_surfaces.roster.used + self.cooking_surfaces.roster.used) as usize).all(
-            |position| {
+        (0..(self.persistent_world.flash_surfaces.roster.used
+            + self.persistent_world.cooking_surfaces.roster.used) as usize)
+            .all(|position| {
                 self.flash_update_key(position)
                     .ok()
                     .flatten()
@@ -443,20 +446,19 @@ impl PhysicsScene {
                                 && s.pending_map.is_none()
                                 && (!s.requires_configuration || s.configured))
                     })
-            },
-        )
+            })
     }
     pub(in crate::app) fn flash_update_key(&self, position: usize) -> Result<Option<Key>, String> {
-        let base = self.flash_surfaces.roster.used as usize;
+        let base = self.persistent_world.flash_surfaces.roster.used as usize;
         let (pool, class, position) = if position < base {
             (
-                &self.flash_surfaces,
+                &self.persistent_world.flash_surfaces,
                 self.entity_registry.classes[52],
                 position,
             )
         } else {
             (
-                &self.cooking_surfaces,
+                &self.persistent_world.cooking_surfaces,
                 self.entity_registry.classes[54],
                 position - base,
             )
@@ -549,7 +551,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.flash_surfaces,
+            pool: &mut self.persistent_world.flash_surfaces,
             registry,
             grow_one_at_a_time: false,
         }
@@ -570,7 +572,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.cooking_surfaces,
+            pool: &mut self.persistent_world.cooking_surfaces,
             registry,
             grow_one_at_a_time: false,
         }
@@ -602,7 +604,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.interactive_maps,
+            pool: &mut self.persistent_world.interactive_maps,
             registry,
             grow_one_at_a_time: false,
         }
@@ -655,13 +657,18 @@ impl PhysicsScene {
         }
         if h.class_id == self.entity_registry.classes[53] {
             if !self
+                .persistent_world
                 .interactive_maps
                 .get(h.slot)
                 .ok_or("InteractiveMap payload absent")?
                 .listening
             {
                 events.register(0x199, Some(key.entity), self.map_listener(h)?);
-                self.interactive_maps.get_mut(h.slot).unwrap().listening = true;
+                self.persistent_world
+                    .interactive_maps
+                    .get_mut(h.slot)
+                    .unwrap()
+                    .listening = true;
             }
             let index = self.owner(h)?.entity.ok_or("InteractiveMap owner absent")?;
             if let Some(surface) = self.entity_registry.entities[index]
@@ -679,7 +686,8 @@ impl PhysicsScene {
                     )
                 })?
             {
-                self.flash_surfaces
+                self.persistent_world
+                    .flash_surfaces
                     .get_mut(surface.slot)
                     .ok_or("InteractiveMap FlashSurface absent")?
                     .requires_configuration = true;
@@ -744,12 +752,14 @@ impl PhysicsScene {
             })?;
         if let Some(surface) = surface {
             let definition = self
+                .persistent_world
                 .interactive_maps
                 .get(handle.slot)
                 .ok_or("InteractiveMap payload absent")?
                 .definition
                 .clone();
-            self.flash_surfaces
+            self.persistent_world
+                .flash_surfaces
                 .get_mut(surface.slot)
                 .ok_or("InteractiveMap FlashSurface payload absent")?
                 .pending_map = Some(definition);
@@ -790,13 +800,18 @@ impl PhysicsScene {
         let key = self.flash_key(h)?;
         if h.class_id == self.entity_registry.classes[53] {
             if self
+                .persistent_world
                 .interactive_maps
                 .get(h.slot)
                 .ok_or("InteractiveMap payload absent")?
                 .listening
             {
                 events.unregister(0x199, Some(key.entity), self.map_listener(h)?);
-                self.interactive_maps.get_mut(h.slot).unwrap().listening = false;
+                self.persistent_world
+                    .interactive_maps
+                    .get_mut(h.slot)
+                    .unwrap()
+                    .listening = false;
             }
         }
         Ok(())

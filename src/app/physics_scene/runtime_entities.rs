@@ -83,14 +83,17 @@ impl PhysicsScene {
             let joint_world = joint_world.ok_or("animation FX actual bound joint pose absent")?;
             let (offset, orientation) =
                 crate::gameplay::reference_frame::relative_binding(parent_frame, joint_world);
-            self.document_hierarchy.external_joints.insert(
-                (parent_index, pose.joint),
-                crate::gameplay::reference_frame::bind(
-                    crate::gameplay::reference_frame::ReferenceFrame::default(),
-                    offset,
-                    orientation,
-                ),
-            );
+            self.persistent_world
+                .document_hierarchy
+                .external_joints
+                .insert(
+                    (parent_index, pose.joint),
+                    crate::gameplay::reference_frame::bind(
+                        crate::gameplay::reference_frame::ReferenceFrame::default(),
+                        offset,
+                        orientation,
+                    ),
+                );
         }
         self.bind_entity_in_registry(live, id, parent, pose, events, registry)
     }
@@ -206,7 +209,7 @@ impl PhysicsScene {
         _models: &[entities::PlacedModel],
     ) -> Result<(), String> {
         use entities::scene_motion::{atom, child};
-        if !self.prepared_sound_volumes.is_empty() {
+        if !self.persistent_world.prepared_sound_volumes.is_empty() {
             return Err("SoundVolumeControl plans already staged".into());
         }
         let declarations = document
@@ -263,7 +266,7 @@ impl PhysicsScene {
                         definition
                     }
                 };
-                self.prepared_sound_volumes.push(
+                self.persistent_world.prepared_sound_volumes.push(
                     super::super::runtime_entities::PreparedSoundVolume {
                         actor: self.entity_registry.entities[index].shared,
                         definition,
@@ -271,7 +274,7 @@ impl PhysicsScene {
                             &fields,
                             DeclarationScheduling::from_base_flags(0),
                         )?,
-                        source: self.prepared_sound_volumes.len(),
+                        source: self.persistent_world.prepared_sound_volumes.len(),
                         handle: None,
                     },
                 );
@@ -282,7 +285,7 @@ impl PhysicsScene {
     pub(in crate::app) fn take_prepared_sound_volumes(
         &mut self,
     ) -> Vec<super::super::runtime_entities::PreparedSoundVolume> {
-        std::mem::take(&mut self.prepared_sound_volumes)
+        std::mem::take(&mut self.persistent_world.prepared_sound_volumes)
     }
     pub(in crate::app) fn admit_prepared_sound_volume(
         &mut self,
@@ -316,7 +319,7 @@ impl PhysicsScene {
                     let definition = plan.definition.clone();
                     let handle = ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.sound_volumes,
+                        pool: &mut self.persistent_world.sound_volumes,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -361,7 +364,7 @@ impl PhysicsScene {
         document: &entities::Document,
         models: &[entities::PlacedModel],
     ) -> Result<(), String> {
-        if !self.prepared_breakables.is_empty() {
+        if !self.persistent_world.prepared_breakables.is_empty() {
             return Err("placed Breakable source plans already staged".into());
         }
         let mut children_by_path = HashMap::<String, Arc<Definition>>::new();
@@ -410,8 +413,8 @@ impl PhysicsScene {
                 });
             }
             let actor = self.entity_registry.entities[index].shared;
-            self.prepared_breakables
-                .push(super::super::runtime_entities::PreparedBreakable {
+            self.persistent_world.prepared_breakables.push(
+                super::super::runtime_entities::PreparedBreakable {
                     actor,
                     definition: binding.definition,
                     scheduling: binding.scheduling,
@@ -423,14 +426,15 @@ impl PhysicsScene {
                     handle: None,
                     requested: false,
                     installed: 0,
-                });
+                },
+            );
         }
         Ok(())
     }
     pub(in crate::app) fn take_prepared_breakables(
         &mut self,
     ) -> Vec<super::super::runtime_entities::PreparedBreakable> {
-        std::mem::take(&mut self.prepared_breakables)
+        std::mem::take(&mut self.persistent_world.prepared_breakables)
     }
     pub(in crate::app) fn admit_prepared_breakable(
         &mut self,
@@ -947,7 +951,7 @@ impl PhysicsScene {
                     )?,
                     Kind::DamageZone(definition) => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.damage_zones,
+                        pool: &mut self.persistent_world.damage_zones,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -963,7 +967,7 @@ impl PhysicsScene {
                     )?,
                     Kind::SoundVolume(definition) => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.sound_volumes,
+                        pool: &mut self.persistent_world.sound_volumes,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -1051,7 +1055,7 @@ impl PhysicsScene {
                         if door {
                             ComponentFactory {
                                 declaration: &declaration,
-                                pool: &mut self.health_doors,
+                                pool: &mut self.persistent_world.health_doors,
                                 registry: &mut registry,
                                 grow_one_at_a_time: false,
                             }
@@ -1064,7 +1068,7 @@ impl PhysicsScene {
                         } else {
                             ComponentFactory {
                                 declaration: &declaration,
-                                pool: &mut self.health,
+                                pool: &mut self.persistent_world.health,
                                 registry: &mut registry,
                                 grow_one_at_a_time: false,
                             }
@@ -1078,7 +1082,7 @@ impl PhysicsScene {
                     }
                     Kind::Breakable(value) => ComponentFactory {
                         declaration: &declaration,
-                        pool: &mut self.breakables,
+                        pool: &mut self.persistent_world.breakables,
                         registry: &mut registry,
                         grow_one_at_a_time: false,
                     }
@@ -1429,7 +1433,9 @@ impl PhysicsScene {
             .free_entities
             .try_reserve(1)
             .map_err(|error| format!("retired actor slots: {error}"))?;
-        self.document_hierarchy.retire_entity_frames(index)?;
+        self.persistent_world
+            .document_hierarchy
+            .retire_entity_frames(index)?;
         self.entity_registry.shared_indices.remove(&id);
         self.breakable_dynamic_snapshots.remove(&index);
         self.rigid_placements.remove(&index);

@@ -104,7 +104,7 @@ impl PhysicsScene {
                         ))
                     }
                 };
-                self.contact_damage.insert(
+                self.persistent_world.contact_damage.insert(
                     index,
                     Source {
                         damage,
@@ -124,7 +124,7 @@ impl PhysicsScene {
         player: &mut Player,
         clock: &ClockRuntime,
     ) -> Result<(), String> {
-        if self.contact_damage.is_empty() {
+        if self.persistent_world.contact_damage.is_empty() {
             return Ok(());
         }
         let Some(target) = player.managed_entity() else {
@@ -154,7 +154,7 @@ impl PhysicsScene {
             else {
                 continue;
             };
-            let Some(source) = self.contact_damage.get(&index) else {
+            let Some(source) = self.persistent_world.contact_damage.get(&index) else {
                 continue;
             };
             let entity = &self.entity_registry.entities[index];
@@ -177,7 +177,9 @@ impl PhysicsScene {
                 active.touching.push(entry);
             }
         }
-        let group = |index: usize| Arc::as_ptr(&self.contact_damage[&index].damage) as usize;
+        let group = |index: usize| {
+            Arc::as_ptr(&self.persistent_world.contact_damage[&index].damage) as usize
+        };
         active.last_hit.retain(|&(key, _)| {
             active
                 .touching
@@ -197,7 +199,7 @@ impl PhysicsScene {
                 {
                     continue;
                 }
-                let source = &self.contact_damage[&index];
+                let source = &self.persistent_world.contact_damage[&index];
                 let now = clock.entity_time_from_definition(
                     source_id,
                     self.entity_registry.entities[index].timespace,

@@ -36,7 +36,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.retargeters,
+            pool: &mut self.persistent_world.retargeters,
             registry,
             grow_one_at_a_time: false,
         }
@@ -57,6 +57,7 @@ impl PhysicsScene {
         let physics = self.cue_dependency(index, b"arkCpntPhysicsSystemEvolved", [0, 0])?;
         let animation = self.cue_dependency(index, b"arkCpntAnimBase", [0, 0])?;
         let component = self
+            .persistent_world
             .retargeters
             .get_mut(handle.slot)
             .ok_or("Retargeting payload absent")?;
@@ -70,6 +71,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .retargeters
             .get_mut(handle.slot)
             .ok_or("Retargeting payload absent")?;

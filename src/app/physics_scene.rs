@@ -43,6 +43,8 @@ mod physics_queries;
 use physics_queries::PhysicsQueries;
 mod component_lifecycle;
 use component_lifecycle::ComponentLifecycle;
+mod persistent_world;
+use persistent_world::PersistentWorldState;
 #[macro_use]
 mod rigid_family;
 mod ai_cue_components;
@@ -181,9 +183,7 @@ pub(super) struct PhysicsScene {
     rigid_bodies: ComponentPool<super::rigid_body::RigidBodyComponent>,
     // Concrete subtype factories retain their own handles and generations.
     throwables: ComponentPool<super::rigid_body::RigidBodyComponent>,
-    breakables: ComponentPool<breakable::BreakableComponent>,
     pub(in crate::app) throw_observation: Option<throwable::ThrowObservation>,
-    pending_breakable_journals: breakable::PendingJournals,
     /// Dynamic breakable poses captured immediately before the owner rigid
     /// body is stopped.  StopRigid removes the canonical body before the
     /// later ReleaseChunk effect runs, so the release path cannot reconstruct
@@ -195,33 +195,11 @@ pub(super) struct PhysicsScene {
             [[f32; 3]; 2],
         ),
     >,
-    prepared_breakables: Vec<super::runtime_entities::PreparedBreakable>,
-    prepared_sound_volumes: Vec<super::runtime_entities::PreparedSoundVolume>,
-    prepared_openables: Vec<openable::Prepared>,
-    openable_uses_pending: bool,
-    openable_updates_pending: bool,
-    sound_volumes: ComponentPool<crate::gameplay::sound::volume_control::Component>,
-    damage_zones: ComponentPool<crate::gameplay::damage_zone::Component>,
-    flammables: ComponentPool<flammable::Component>,
-    ignitions: std::collections::VecDeque<ComponentHandle>,
-    trigger_notices: Vec<trigger_events::Notice>,
-    player_triggers: Option<Box<trigger_events::PlayerTriggers>>,
     grenades: ComponentPool<crate::gameplay::grenade::Component>,
-    flash_surfaces: ComponentPool<flash_surfaces::Surface>,
-    interactive_maps: ComponentPool<flash_surfaces::Map>,
-    cooking_surfaces: ComponentPool<flash_surfaces::Surface>,
-    openables: ComponentPool<openable::Component>,
-    retargeters: ComponentPool<retargeting::Component>,
-    fx_components: ComponentPool<fx_component::Component>,
-    whale_oil_tanks: ComponentPool<whale_oil_tank::Component>,
-    prepared_whale_oil_tanks: Vec<whale_oil_tank::Prepared>,
-    whale_oil_tank_updates_pending: bool,
-    fx_publications: Vec<crate::gameplay::pickable_component::CheckedComponent>,
     ///Host callback retry position in the actual clock's1/2/3 stage frame.
     grenade_resources: HashMap<(u64, u32), grenades::Resources>,
     grenade_actions: std::collections::VecDeque<grenades::Action>,
     grenades_prepared: bool,
-    damage_zone_effects: HashMap<(u64, u32), damage_zone::FxState>,
     projectiles: ComponentPool<super::projectiles::Component>,
     level_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
     animated_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
@@ -234,11 +212,6 @@ pub(super) struct PhysicsScene {
     rigid_wind_bodies: Vec<(ComponentHandle, u32)>,
     rigid_placements: HashMap<usize, usize>,
     initial_rigid_frames: HashMap<usize, crate::gameplay::reference_frame::ReferenceFrame>,
-    document_hierarchy: document_hierarchy::DocumentHierarchy,
-    health: ComponentPool<damage::HealthComponent>,
-    health_doors: ComponentPool<damage::DoorHealthComponent>,
-    damage_player: Option<damage::PlayerDamageContext>,
-    contact_damage: HashMap<usize, contact_damage::Source>,
     audio_bindings: Vec<entities::audio::AudioBinding>,
     audio_handles: Vec<ComponentHandle>,
     actors: PhysicsActorLinks,
@@ -250,6 +223,7 @@ pub(super) struct PhysicsScene {
     physics_queries: PhysicsQueries,
     ai_crew: AiCrewState,
     water: WaterState,
+    persistent_world: PersistentWorldState,
 }
 
 impl PhysicsScene {
@@ -739,21 +713,39 @@ impl PhysicsScene {
             readable_components: HashMap::new(),
             loots: types.create_pool(factories[7], &cvars.cvars)?,
             rigid_bodies: types.create_pool(factories[8], &cvars.cvars)?,
-            breakables: types.create_pool(factories[11], &cvars.cvars)?,
+            persistent_world: PersistentWorldState {
+                breakables: types.create_pool(factories[11], &cvars.cvars)?,
+                pending_breakable_journals: Default::default(),
+                prepared_breakables: Vec::new(),
+                prepared_sound_volumes: Vec::new(),
+                prepared_openables: Vec::new(),
+                openable_uses_pending: false,
+                openable_updates_pending: false,
+                sound_volumes: types.create_pool(factories[17], &cvars.cvars)?,
+                damage_zones: types.create_pool(factories[18], &cvars.cvars)?,
+                flammables: types.create_pool(factories[63], &cvars.cvars)?,
+                ignitions: Default::default(),
+                trigger_notices: Vec::new(),
+                player_triggers: None,
+                flash_surfaces: types.create_pool(factories[52], &cvars.cvars)?,
+                interactive_maps: types.create_pool(factories[53], &cvars.cvars)?,
+                cooking_surfaces: types.create_pool(factories[54], &cvars.cvars)?,
+                openables: types.create_pool(factories[55], &cvars.cvars)?,
+                retargeters: types.create_pool(factories[56], &cvars.cvars)?,
+                fx_components: types.create_pool(factories[57], &cvars.cvars)?,
+                whale_oil_tanks: types.create_pool(factories[60], &cvars.cvars)?,
+                prepared_whale_oil_tanks: Vec::new(),
+                whale_oil_tank_updates_pending: false,
+                fx_publications: Vec::new(),
+                damage_zone_effects: HashMap::new(),
+                document_hierarchy: Default::default(),
+                health: types.create_pool(factories[10], &cvars.cvars)?,
+                health_doors: types.create_pool(factories[16], &cvars.cvars)?,
+                damage_player: None,
+                contact_damage: HashMap::new(),
+            },
             throw_observation: None,
-            pending_breakable_journals: Default::default(),
             breakable_dynamic_snapshots: HashMap::new(),
-            prepared_breakables: Vec::new(),
-            prepared_sound_volumes: Vec::new(),
-            prepared_openables: Vec::new(),
-            openable_uses_pending: false,
-            openable_updates_pending: false,
-            sound_volumes: types.create_pool(factories[17], &cvars.cvars)?,
-            damage_zones: types.create_pool(factories[18], &cvars.cvars)?,
-            flammables: types.create_pool(factories[63], &cvars.cvars)?,
-            ignitions: Default::default(),
-            trigger_notices: Vec::new(),
-            player_triggers: None,
             grenades: types.create_pool(factories[19], &cvars.cvars)?,
             ai_crew: AiCrewState {
                 ai_danger_zones: types.create_pool(factories[20], &cvars.cvars)?,
@@ -795,20 +787,9 @@ impl PhysicsScene {
                 faction_session,
                 faction_manager,
             },
-            flash_surfaces: types.create_pool(factories[52], &cvars.cvars)?,
-            interactive_maps: types.create_pool(factories[53], &cvars.cvars)?,
-            cooking_surfaces: types.create_pool(factories[54], &cvars.cvars)?,
-            openables: types.create_pool(factories[55], &cvars.cvars)?,
-            retargeters: types.create_pool(factories[56], &cvars.cvars)?,
-            fx_components: types.create_pool(factories[57], &cvars.cvars)?,
-            whale_oil_tanks: types.create_pool(factories[60], &cvars.cvars)?,
-            prepared_whale_oil_tanks: Vec::new(),
-            whale_oil_tank_updates_pending: false,
-            fx_publications: Vec::new(),
             grenade_resources: Default::default(),
             grenade_actions: Default::default(),
             grenades_prepared: false,
-            damage_zone_effects: HashMap::new(),
             throwables: types.create_pool(factories[12], &cvars.cvars)?,
             projectiles: types.create_pool(factories[13], &cvars.cvars)?,
             level_bodies: types.create_pool(factories[14], &cvars.cvars)?,
@@ -823,11 +804,6 @@ impl PhysicsScene {
             rigid_post_path: Vec::new(),
             rigid_placements: HashMap::new(),
             initial_rigid_frames: HashMap::new(),
-            document_hierarchy: Default::default(),
-            health: types.create_pool(factories[10], &cvars.cvars)?,
-            health_doors: types.create_pool(factories[16], &cvars.cvars)?,
-            damage_player: None,
-            contact_damage: HashMap::new(),
             audio_bindings,
             audio_handles: Vec::new(),
             actors: PhysicsActorLinks {
@@ -1620,9 +1596,15 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[9] {
             self.ai_crew.factions.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[10] {
-            self.health.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .health
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[11] {
-            self.breakables.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .breakables
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[12] {
             self.throwables.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[13] {
@@ -1634,9 +1616,15 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[15] {
             self.animations.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[16] {
-            self.health_doors.get(handle.slot).map(|v| &v.base.owner)
+            self.persistent_world
+                .health_doors
+                .get(handle.slot)
+                .map(|v| &v.base.owner)
         } else if handle.class_id == self.entity_registry.classes[17] {
-            self.sound_volumes.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .sound_volumes
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[19] {
             self.grenades.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[20] {
@@ -1658,19 +1646,40 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if self.is_smart_object_class(handle.class_id) {
             self.smart_object(handle).ok().map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[52] {
-            self.flash_surfaces.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .flash_surfaces
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[53] {
-            self.interactive_maps.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .interactive_maps
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[54] {
-            self.cooking_surfaces.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .cooking_surfaces
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[55] {
-            self.openables.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .openables
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[56] {
-            self.retargeters.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .retargeters
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[57] {
-            self.fx_components.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .fx_components
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[60] {
-            self.whale_oil_tanks.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .whale_oil_tanks
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if self.is_ai_startup_class(handle.class_id) {
             self.ai_startup_owner(handle)
         } else if self.is_crew_class(handle.class_id) {
@@ -1680,9 +1689,15 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if self.is_crew_module_class(handle.class_id) {
             self.module_owner(handle)
         } else if handle.class_id == self.entity_registry.classes[18] {
-            self.damage_zones.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .damage_zones
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[63] {
-            self.flammables.get(handle.slot).map(|v| &v.owner)
+            self.persistent_world
+                .flammables
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else {
             None
         };
@@ -1722,9 +1737,15 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[10] {
-            self.health.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.persistent_world
+                .health
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[11] {
-            self.breakables.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.persistent_world
+                .breakables
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[12] {
             self.throwables.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[13] {
@@ -1738,11 +1759,13 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[15] {
             self.animations.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[16] {
-            self.health_doors
+            self.persistent_world
+                .health_doors
                 .get_mut(handle.slot)
                 .map(|v| &mut v.base.owner)
         } else if handle.class_id == self.entity_registry.classes[17] {
-            self.sound_volumes
+            self.persistent_world
+                .sound_volumes
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[19] {
@@ -1775,27 +1798,38 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if self.is_smart_object_class(handle.class_id) {
             self.smart_object_mut(handle).ok().map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[52] {
-            self.flash_surfaces
+            self.persistent_world
+                .flash_surfaces
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[53] {
-            self.interactive_maps
+            self.persistent_world
+                .interactive_maps
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[54] {
-            self.cooking_surfaces
+            self.persistent_world
+                .cooking_surfaces
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[55] {
-            self.openables.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.persistent_world
+                .openables
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[56] {
-            self.retargeters.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.persistent_world
+                .retargeters
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[57] {
-            self.fx_components
+            self.persistent_world
+                .fx_components
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[60] {
-            self.whale_oil_tanks
+            self.persistent_world
+                .whale_oil_tanks
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if self.is_ai_startup_class(handle.class_id) {
@@ -1807,9 +1841,15 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if self.is_crew_module_class(handle.class_id) {
             self.module_owner_mut(handle)
         } else if handle.class_id == self.entity_registry.classes[18] {
-            self.damage_zones.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.persistent_world
+                .damage_zones
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[63] {
-            self.flammables.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.persistent_world
+                .flammables
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else {
             None
         };
@@ -2117,9 +2157,9 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.entity_registry.classes[9] {
                     self.ai_crew.factions.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[10] {
-                    self.health.schedule(handle.slot)?;
+                    self.persistent_world.health.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[11] {
-                    self.breakables.schedule(handle.slot)?;
+                    self.persistent_world.breakables.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[13] {
                     self.projectiles.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[14] {
@@ -2129,9 +2169,9 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.entity_registry.classes[15] {
                     self.animations.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[16] {
-                    self.health_doors.schedule(handle.slot)?;
+                    self.persistent_world.health_doors.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[17] {
-                    self.sound_volumes.schedule(handle.slot)?;
+                    self.persistent_world.sound_volumes.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[19] {
                     self.grenades.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[20] {
@@ -2157,23 +2197,29 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.entity_registry.classes[51] {
                     self.ai_crew.dynamic_search_spots.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[52] {
-                    self.flash_surfaces.schedule(handle.slot)?;
+                    self.persistent_world.flash_surfaces.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[53] {
-                    self.interactive_maps.schedule(handle.slot)?;
+                    self.persistent_world
+                        .interactive_maps
+                        .schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[54] {
-                    self.cooking_surfaces.schedule(handle.slot)?;
+                    self.persistent_world
+                        .cooking_surfaces
+                        .schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[55] {
-                    self.openables.schedule(handle.slot)?;
+                    self.persistent_world.openables.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[56] {
-                    self.retargeters.schedule(handle.slot)?;
+                    self.persistent_world.retargeters.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[57] {
-                    self.fx_components.schedule(handle.slot)?;
+                    self.persistent_world.fx_components.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[60] {
-                    self.whale_oil_tanks.schedule(handle.slot)?;
+                    self.persistent_world
+                        .whale_oil_tanks
+                        .schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[18] {
-                    self.damage_zones.schedule(handle.slot)?;
+                    self.persistent_world.damage_zones.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[63] {
-                    self.flammables.schedule(handle.slot)?;
+                    self.persistent_world.flammables.schedule(handle.slot)?;
                 } else {
                     return Err("scheduled physics component class is unsupported".into());
                 }

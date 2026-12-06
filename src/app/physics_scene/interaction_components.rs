@@ -1126,6 +1126,7 @@ impl ComponentLifecycleWorld for Startup<'_> {
             } else if handle.class_id == self.scene.entity_registry.classes[17] {
                 self.scene.start(handle, registry)?;
                 self.scene
+                    .persistent_world
                     .sound_volumes
                     .get_mut(handle.slot)
                     .ok_or("sound volume Start payload absent")?
@@ -1291,9 +1292,9 @@ impl PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[9] {
             membership!(self.ai_crew.factions)
         } else if handle.class_id == self.entity_registry.classes[10] {
-            membership!(self.health)
+            membership!(self.persistent_world.health)
         } else if handle.class_id == self.entity_registry.classes[11] {
-            membership!(self.breakables)
+            membership!(self.persistent_world.breakables)
         } else if handle.class_id == self.entity_registry.classes[13] {
             membership!(self.projectiles)
         } else if handle.class_id == self.entity_registry.classes[14] {
@@ -1301,13 +1302,13 @@ impl PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[62] {
             membership!(self.animated_bodies)
         } else if handle.class_id == self.entity_registry.classes[63] {
-            membership!(self.flammables)
+            membership!(self.persistent_world.flammables)
         } else if handle.class_id == self.entity_registry.classes[15] {
             membership!(self.animations)
         } else if handle.class_id == self.entity_registry.classes[16] {
-            membership!(self.health_doors)
+            membership!(self.persistent_world.health_doors)
         } else if handle.class_id == self.entity_registry.classes[17] {
-            membership!(self.sound_volumes)
+            membership!(self.persistent_world.sound_volumes)
         } else if handle.class_id == self.entity_registry.classes[19] {
             membership!(self.grenades)
         } else if handle.class_id == self.entity_registry.classes[20] {
@@ -1375,21 +1376,21 @@ impl PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[51] {
             membership!(self.ai_crew.dynamic_search_spots)
         } else if handle.class_id == self.entity_registry.classes[52] {
-            membership!(self.flash_surfaces)
+            membership!(self.persistent_world.flash_surfaces)
         } else if handle.class_id == self.entity_registry.classes[53] {
-            membership!(self.interactive_maps)
+            membership!(self.persistent_world.interactive_maps)
         } else if handle.class_id == self.entity_registry.classes[54] {
-            membership!(self.cooking_surfaces)
+            membership!(self.persistent_world.cooking_surfaces)
         } else if handle.class_id == self.entity_registry.classes[55] {
-            membership!(self.openables)
+            membership!(self.persistent_world.openables)
         } else if handle.class_id == self.entity_registry.classes[56] {
-            membership!(self.retargeters)
+            membership!(self.persistent_world.retargeters)
         } else if handle.class_id == self.entity_registry.classes[57] {
-            membership!(self.fx_components)
+            membership!(self.persistent_world.fx_components)
         } else if handle.class_id == self.entity_registry.classes[60] {
-            membership!(self.whale_oil_tanks)
+            membership!(self.persistent_world.whale_oil_tanks)
         } else if handle.class_id == self.entity_registry.classes[18] {
-            membership!(self.damage_zones)
+            membership!(self.persistent_world.damage_zones)
         } else {
             Err("component update class unsupported".into())
         }

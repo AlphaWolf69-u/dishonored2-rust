@@ -31,7 +31,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
     };
     if world
         .get_resource::<PhysicsScene>()
-        .is_none_or(|scene| scene.fx_publications.is_empty())
+        .is_none_or(|scene| scene.persistent_world.fx_publications.is_empty())
         || !world.contains_resource::<LiveEntities>()
     {
         return Ok(());
@@ -39,18 +39,20 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
     world.resource_scope(|world, mut scene: bevy::prelude::Mut<PhysicsScene>| {
         world.resource_scope(|world, mut live: bevy::prelude::Mut<LiveEntities>| {
             let mut position = 0;
-            while position < scene.fx_publications.len() {
-                let checked = scene.fx_publications[position];
+            while position < scene.persistent_world.fx_publications.len() {
+                let checked = scene.persistent_world.fx_publications[position];
                 let slot = checked.handle.slot;
                 if scene
+                    .persistent_world
                     .fx_components
                     .get(slot)
                     .is_none_or(|component| component.owner.generation != checked.generation)
                 {
-                    scene.fx_publications.remove(position);
+                    scene.persistent_world.fx_publications.remove(position);
                     continue;
                 }
                 let component = scene
+                    .persistent_world
                     .fx_components
                     .get(slot)
                     .ok_or("CpntFX roster payload absent")?;
@@ -62,6 +64,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                     .is_some_and(|publication| effect_completed(&publication.ticket))
                 {
                     let publication = scene
+                        .persistent_world
                         .fx_components
                         .get_mut(slot)
                         .unwrap()
@@ -77,6 +80,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                     if !detached
                         && !publication.stopping
                         && scene
+                            .persistent_world
                             .fx_components
                             .get(slot)
                             .unwrap()
@@ -87,9 +91,9 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                         live.request_removal(id)?;
                     }
                 }
-                let component = scene.fx_components.get(slot).unwrap();
+                let component = scene.persistent_world.fx_components.get(slot).unwrap();
                 if component.reference_pending.is_some() {
-                    let component = scene.fx_components.get_mut(slot).unwrap();
+                    let component = scene.persistent_world.fx_components.get_mut(slot).unwrap();
                     let bound = component.reference_pending.take().unwrap();
                     if let Some(publication) = &component.publication {
                         world.resource_mut::<EffectRequests>().reference_event(
@@ -99,9 +103,10 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                         );
                     }
                 }
-                let component = scene.fx_components.get(slot).unwrap();
+                let component = scene.persistent_world.fx_components.get(slot).unwrap();
                 if !component.started || component.stop_pending {
                     if let Some(publication) = scene
+                        .persistent_world
                         .fx_components
                         .get_mut(slot)
                         .unwrap()
@@ -117,9 +122,21 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                             publication.stopping = true;
                         }
                     }
-                    if scene.fx_components.get(slot).unwrap().publication.is_none() {
-                        scene.fx_components.get_mut(slot).unwrap().queued = false;
-                        scene.fx_publications.remove(position);
+                    if scene
+                        .persistent_world
+                        .fx_components
+                        .get(slot)
+                        .unwrap()
+                        .publication
+                        .is_none()
+                    {
+                        scene
+                            .persistent_world
+                            .fx_components
+                            .get_mut(slot)
+                            .unwrap()
+                            .queued = false;
+                        scene.persistent_world.fx_publications.remove(position);
                     } else {
                         position += 1;
                     }
@@ -127,8 +144,13 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                 }
                 if component.requested || live.get(id).is_none() {
                     if component.publication.is_none() {
-                        scene.fx_components.get_mut(slot).unwrap().queued = false;
-                        scene.fx_publications.remove(position);
+                        scene
+                            .persistent_world
+                            .fx_components
+                            .get_mut(slot)
+                            .unwrap()
+                            .queued = false;
+                        scene.persistent_world.fx_publications.remove(position);
                     } else {
                         position += 1;
                     }
@@ -152,10 +174,15 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                     .entity_frame(&live, id)?
                     .ok_or("CpntFX source reference frame absent")?;
                 let published = scene.published_entity_frame(&live, id)?;
-                let component = scene.fx_components.get(slot).unwrap();
+                let component = scene.persistent_world.fx_components.get(slot).unwrap();
                 let Some(path) = component.definition.effect.as_deref() else {
-                    scene.fx_components.get_mut(slot).unwrap().queued = false;
-                    scene.fx_publications.remove(position);
+                    scene
+                        .persistent_world
+                        .fx_components
+                        .get_mut(slot)
+                        .unwrap()
+                        .queued = false;
+                    scene.persistent_world.fx_publications.remove(position);
                     continue;
                 };
                 let target = component.target.map(|target| {
@@ -207,7 +234,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                         stop_on_parent_removal: component.definition.stop_on_parent_removal,
                     },
                 );
-                let component = scene.fx_components.get_mut(slot).unwrap();
+                let component = scene.persistent_world.fx_components.get_mut(slot).unwrap();
                 component.requested = true;
                 component.publication = Some(Publication {
                     key,
@@ -224,9 +251,9 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
 
 pub(in crate::app) fn begin_retirement(world: &mut bevy::prelude::World) {
     if let Some(mut scene) = world.get_resource_mut::<PhysicsScene>() {
-        for position in 0..scene.fx_publications.len() {
-            let slot = scene.fx_publications[position].handle.slot;
-            if let Some(component) = scene.fx_components.get_mut(slot) {
+        for position in 0..scene.persistent_world.fx_publications.len() {
+            let slot = scene.persistent_world.fx_publications[position].handle.slot;
+            if let Some(component) = scene.persistent_world.fx_components.get_mut(slot) {
                 component.stop_pending = true;
             }
         }
@@ -264,7 +291,7 @@ impl PhysicsScene {
     ) -> Result<Option<ComponentHandle>, String> {
         ComponentFactory {
             declaration,
-            pool: &mut self.fx_components,
+            pool: &mut self.persistent_world.fx_components,
             registry,
             grow_one_at_a_time: false,
         }
@@ -301,6 +328,7 @@ impl PhysicsScene {
         live.get(self.entity_registry.entities[index].shared)
             .ok_or("CpntFX owner generation stale")?;
         let component = self
+            .persistent_world
             .fx_components
             .get_mut(handle.slot)
             .ok_or("CpntFX component absent")?;
@@ -310,9 +338,11 @@ impl PhysicsScene {
                 Some(crate::gameplay::event_graph::EntityReference::Managed(id)) => {
                     live.get(*id).map(|_| *id)
                 }
-                Some(crate::gameplay::event_graph::EntityReference::Player) => {
-                    self.damage_player.as_ref().map(|player| player.id)
-                }
+                Some(crate::gameplay::event_graph::EntityReference::Player) => self
+                    .persistent_world
+                    .damage_player
+                    .as_ref()
+                    .map(|player| player.id),
                 _ => None,
             };
         }
@@ -358,6 +388,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let handle = self.fx_component_handle(live, id)?;
         let component = self
+            .persistent_world
             .fx_components
             .get_mut(handle.slot)
             .ok_or("CpntFX birth component absent")?;
@@ -380,6 +411,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .fx_components
             .get_mut(handle.slot)
             .ok_or("CpntFX Start component absent")?;
@@ -395,11 +427,12 @@ impl PhysicsScene {
         component.reference_pending = None;
         component.serial = component.serial.wrapping_add(1);
         if !component.queued {
-            self.fx_publications
-                .push(crate::gameplay::pickable_component::CheckedComponent {
+            self.persistent_world.fx_publications.push(
+                crate::gameplay::pickable_component::CheckedComponent {
                     handle,
                     generation: component.owner.generation,
-                });
+                },
+            );
             component.queued = true;
         }
         events.register(
@@ -420,6 +453,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .fx_components
             .get_mut(handle.slot)
             .ok_or("CpntFX Stop component absent")?;
@@ -444,6 +478,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .persistent_world
             .fx_components
             .get_mut(handle.slot)
             .ok_or("CpntFX Deinit component absent")?;
@@ -459,6 +494,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<bool, String> {
         Ok(self
+            .persistent_world
             .fx_components
             .get(handle.slot)
             .ok_or("CpntFX retirement component absent")?
@@ -483,6 +519,7 @@ impl PhysicsScene {
             return Err("CpntFX listener owner/handler differs".into());
         }
         let component = self
+            .persistent_world
             .fx_components
             .get_mut(handle.slot)
             .ok_or("CpntFX event component absent")?;

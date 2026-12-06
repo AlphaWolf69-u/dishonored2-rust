@@ -941,6 +941,7 @@ impl PhysicsScene {
             return Err("bound managed identity is stale".into());
         }
         if let Some(binding) = self
+            .persistent_world
             .document_hierarchy
             .bindings
             .iter()
@@ -981,6 +982,7 @@ impl PhysicsScene {
                 actor.binding.orientation = pose.orientation;
                 let generation = actor.owner.generation;
                 let binding = self
+                    .persistent_world
                     .document_hierarchy
                     .bindings
                     .iter_mut()
@@ -1023,7 +1025,8 @@ impl PhysicsScene {
                 .children
                 .try_reserve(1)
                 .map_err(|e| format!("actor child binding: {e}"))?;
-            self.document_hierarchy
+            self.persistent_world
+                .document_hierarchy
                 .bindings
                 .try_reserve(1)
                 .map_err(|e| format!("entity binding roster: {e}"))?;
@@ -1046,16 +1049,18 @@ impl PhysicsScene {
             actor.binding.orientation = pose.orientation;
             actor.flags |= 0x10;
             self.entity_registry.entities[child].entity_flags |= 0x80;
-            self.document_hierarchy.record_runtime_binding(
-                child,
-                parent,
-                pose.parent_placement,
-                pose.joint,
-                (child_handle, cg),
-                (parent_handle, pg),
-                initial,
-                parent_frame,
-            );
+            self.persistent_world
+                .document_hierarchy
+                .record_runtime_binding(
+                    child,
+                    parent,
+                    pose.parent_placement,
+                    pose.joint,
+                    (child_handle, cg),
+                    (parent_handle, pg),
+                    initial,
+                    parent_frame,
+                );
             self.actors.propagate_body_flag(pa, true)?;
             events.post(Event {
                 id: 0x125,
@@ -1235,7 +1240,8 @@ impl PhysicsScene {
             .get(&parent)
             .ok_or("held object's real player reference actor is absent")?;
         if joint >= 0 {
-            self.document_hierarchy
+            self.persistent_world
+                .document_hierarchy
                 .external_joints
                 .insert((index, joint), player.reference_local_joint(joint)?);
         }
@@ -1402,7 +1408,7 @@ impl PhysicsScene {
             //Host loading stages the real tank/pusher Init behind shared
             //prototype readiness. Its typed declaration is already admitted
             //here; preserve4c7930's predicate before that later Init drain.
-            ||self.prepared_whale_oil_tanks.iter().any(|plan|plan.actor==self.entity_registry.entities[index].shared);
+            ||self.persistent_world.prepared_whale_oil_tanks.iter().any(|plan|plan.actor==self.entity_registry.entities[index].shared);
         let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()

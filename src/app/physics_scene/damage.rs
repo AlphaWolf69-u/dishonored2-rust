@@ -224,7 +224,7 @@ pub(in crate::app) fn publish_player_context(
         }
     };
     if let Some(mut scene) = world.get_resource_mut::<PhysicsScene>() {
-        scene.damage_player = context;
+        scene.persistent_world.damage_player = context;
     }
     Ok(())
 }
@@ -245,11 +245,13 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<&HealthComponent, String> {
         if handle.class_id == self.entity_registry.classes[10] {
-            self.health
+            self.persistent_world
+                .health
                 .get(handle.slot)
                 .ok_or("Health payload absent".into())
         } else if handle.class_id == self.entity_registry.classes[16] {
-            self.health_doors
+            self.persistent_world
+                .health_doors
                 .get(handle.slot)
                 .map(|door| &door.base)
                 .ok_or("HealthDoor payload absent".into())
@@ -262,11 +264,13 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<&mut HealthComponent, String> {
         if handle.class_id == self.entity_registry.classes[10] {
-            self.health
+            self.persistent_world
+                .health
                 .get_mut(handle.slot)
                 .ok_or("Health payload absent".into())
         } else if handle.class_id == self.entity_registry.classes[16] {
-            self.health_doors
+            self.persistent_world
+                .health_doors
                 .get_mut(handle.slot)
                 .map(|door| &mut door.base)
                 .ok_or("HealthDoor payload absent".into())
@@ -330,6 +334,7 @@ impl PhysicsScene {
             .unwrap_or(false);
         let greater_strength = if attacker_player && params.damage_type.0 & 0x80 != 0 {
             let player = self
+                .persistent_world
                 .damage_player
                 .ok_or("HealthDoor requires current actual Player attribute publication")?;
             if Some(player.id) != attacker {
@@ -410,7 +415,7 @@ impl PhysicsScene {
             let handle = if kind == 10 {
                 ComponentFactory {
                     declaration: &declaration,
-                    pool: &mut self.health,
+                    pool: &mut self.persistent_world.health,
                     registry,
                     grow_one_at_a_time: false,
                 }
@@ -423,7 +428,7 @@ impl PhysicsScene {
             } else {
                 ComponentFactory {
                     declaration: &declaration,
-                    pool: &mut self.health_doors,
+                    pool: &mut self.persistent_world.health_doors,
                     registry,
                     grow_one_at_a_time: false,
                 }
