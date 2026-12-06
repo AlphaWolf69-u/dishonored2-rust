@@ -32,6 +32,7 @@ pub(super) struct GameplayReplay {
 enum Mode {
     Record {
         writer: BufWriter<File>,
+        armed: bool,
     },
     Replay {
         events: BTreeMap<u64, Vec<ActionEvent>>,
@@ -52,7 +53,12 @@ impl GameplayReplay {
         }
         if let Some(path) = record {
             match Self::record(PathBuf::from(path)) {
-                Ok(writer) => self.mode = Some(Mode::Record { writer }),
+                Ok(writer) => {
+                    self.mode = Some(Mode::Record {
+                        writer,
+                        armed: false,
+                    })
+                }
                 Err(error) => self.mismatch = Some(error),
             }
         } else if let Some(path) = replay {
@@ -111,6 +117,7 @@ impl GameplayReplay {
                     let tick = parse_u64(fields[1], line_number)?;
                     expected.insert(tick, parse_hash(fields[2], line_number)?);
                 }
+                "S" | "X" => {}
                 _ => {
                     return Err(format!(
                         "gameplay replay malformed line {}",
@@ -128,10 +135,33 @@ impl GameplayReplay {
         Ok((events, expected))
     }
 
+    pub(super) fn toggle_record(&mut self, arm: bool) {
+        self.initialize();
+        let Some(Mode::Record { writer, armed }) = self.mode.as_mut() else {
+            return;
+        };
+        if *armed == arm {
+            return;
+        }
+        *armed = arm;
+        self.tick = 0;
+        self.checkpointed_tick = 0;
+        self.mismatch = None;
+        self.reported = false;
+        let marker = if arm { "S" } else { "X" };
+        let _ = writeln!(writer, "{marker} 0");
+        let _ = writer.flush();
+        eprintln!("GAMEPLAY_REPLAY_{}", if arm { "START" } else { "STOP" });
+    }
+
     pub(super) fn frame_events(&mut self, sampled: Vec<ActionEvent>) -> Vec<ActionEvent> {
-        self.tick = self.tick.wrapping_add(1);
         match self.mode.as_mut() {
-            Some(Mode::Record { writer }) => {
+            Some(Mode::Record { armed: false, .. }) => sampled,
+            Some(Mode::Record {
+                writer,
+                armed: true,
+            }) => {
+                self.tick = self.tick.wrapping_add(1);
                 for event in &sampled {
                     if let Err(error) = writeln!(
                         writer,
@@ -150,25 +180,35 @@ impl GameplayReplay {
                 let _ = writer.flush();
                 sampled
             }
-            Some(Mode::Replay { events }) => events.remove(&self.tick).unwrap_or_default(),
+            Some(Mode::Replay { events }) => {
+                self.tick = self.tick.wrapping_add(1);
+                events.remove(&self.tick).unwrap_or_default()
+            }
             None => sampled,
         }
     }
 
     pub(super) fn checkpoint(&mut self, player: &Player, melee: Option<&super::melee::Melee>) {
+        if matches!(self.mode.as_ref(), Some(Mode::Record { armed: false, .. })) {
+            return;
+        }
         if self.tick == 0 || self.tick == self.checkpointed_tick {
             return;
         }
         self.checkpointed_tick = self.tick;
         let hash = state_hash(self.tick, player, melee);
         match self.mode.as_mut() {
-            Some(Mode::Record { writer }) => {
+            Some(Mode::Record {
+                writer,
+                armed: true,
+            }) => {
                 if let Err(error) = writeln!(writer, "C {} {}", self.tick, hex_hash(&hash)) {
                     self.mismatch
                         .get_or_insert_with(|| format!("gameplay checkpoint write: {error}"));
                 }
                 let _ = writer.flush();
             }
+            Some(Mode::Record { armed: false, .. }) => {}
             Some(Mode::Replay { .. }) => {
                 if let Some(expected) = self.expected.get(&self.tick) {
                     if expected != &hash {

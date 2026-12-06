@@ -986,6 +986,7 @@ pub(super) fn sample_player_input(
         Query<&bevy::input::gamepad::Gamepad>,
     ),
     mut input: ResMut<PlayerInput>,
+    mut replay: ResMut<super::gameplay_replay::GameplayReplay>,
 ) {
     if wheel.as_ref().is_some_and(|wheel| wheel.blocks_input()) {
         keys.clear();
@@ -1006,6 +1007,19 @@ pub(super) fn sample_player_input(
         return;
     }
     for event in keys.read() {
+        if event.state == ButtonState::Pressed && !event.repeat {
+            match event.key_code {
+                KeyCode::F9 => {
+                    replay.toggle_record(true);
+                    continue;
+                }
+                KeyCode::F10 => {
+                    replay.toggle_record(false);
+                    continue;
+                }
+                _ => {}
+            }
+        }
         if event.repeat {
             continue;
         }
