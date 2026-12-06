@@ -96,7 +96,11 @@ impl GameplayReplay {
                 format!("gameplay replay read line {}: {error}", line_number + 1)
             })?;
             let fields: Vec<_> = line.split_whitespace().collect();
-            if fields.is_empty() || fields[0].starts_with('#') || fields[0].starts_with("DH2_") {
+            if fields.is_empty()
+                || fields[0].starts_with('#')
+                || fields[0].starts_with("DH2_")
+                || fields[0].contains('=')
+            {
                 continue;
             }
             match fields[0] {
