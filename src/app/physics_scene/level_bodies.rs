@@ -34,16 +34,19 @@ impl PhysicsScene {
         let scene = self;
         scene_publication_events!(scene, registry, publication, events);
         let pool = if handle.class_id == scene.entity_registry.classes[14] {
-            &mut scene.level_bodies
+            &mut scene.physics_body_state.level_bodies
         } else {
-            &mut scene.animated_bodies
+            &mut scene.physics_body_state.animated_bodies
         };
         let component = pool
             .get_mut(handle.slot)
             .ok_or("retiring body batch absent")?;
         component.retire(&mut query.storage, &mut query.geometry, &mut publication)?;
         if let Some((placement, _)) = component.animation.take() {
-            scene.animated_collision.remove(&placement);
+            scene
+                .physics_body_state
+                .animated_collision
+                .remove(&placement);
         }
         Ok(())
     }
@@ -216,7 +219,7 @@ impl PhysicsScene {
         )?;
         let handle = ComponentFactory {
             declaration: &declaration,
-            pool: &mut self.level_bodies,
+            pool: &mut self.physics_body_state.level_bodies,
             registry,
             grow_one_at_a_time: false,
         }

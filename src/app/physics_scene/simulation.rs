@@ -141,6 +141,7 @@ impl PhysicsScene {
                 .get_mut(handle.slot)
                 .ok_or("physics velocity trigger is absent")?;
             let movement = self
+                .physics_body_state
                 .actors
                 .bodies
                 .get(component.movement_body)
@@ -220,6 +221,7 @@ impl PhysicsScene {
                     return Ok(None);
                 }
                 let movement = scene
+                    .physics_body_state
                     .actors
                     .bodies
                     .get(component.movement_body)
@@ -244,6 +246,7 @@ impl PhysicsScene {
         ids: &[u32],
     ) -> Result<(), String> {
         let mut driver = self
+            .physics_body_state
             .simulation
             .take()
             .ok_or("contact retirement driver is absent or reentered")?;
@@ -273,13 +276,13 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.simulation = Some(driver);
+        self.physics_body_state.simulation = Some(driver);
         result
     }
 
     fn dispatch_frame_commands(&mut self) -> Result<(), String> {
         let shared = self.physics_queries.world.clone();
-        let commands = &mut self.body_commands;
+        let commands = &mut self.physics_body_state.body_commands;
         let mut registry = self
             .component_lifecycle
             .registry
@@ -352,6 +355,7 @@ impl PhysicsScene {
         crate::gameplay::physics_world::thread_policy::enter();
         let clock = runtime.clock().map_err(str::to_owned)?;
         let mut driver = self
+            .physics_body_state
             .simulation
             .take()
             .ok_or("physics frame driver is absent or reentered")?;
@@ -367,7 +371,7 @@ impl PhysicsScene {
             manager,
             world_wind,
         );
-        self.simulation = Some(driver);
+        self.physics_body_state.simulation = Some(driver);
         result
     }
 
@@ -412,7 +416,10 @@ impl PhysicsScene {
                 Phase::Pre => {
                     //852730 reads the real owner's 877eb0 clock when body
                     //deactivation ends player-instigated collision filtering.
-                    for pool in [&mut self.rigid_bodies, &mut self.throwables] {
+                    for pool in [
+                        &mut self.physics_body_state.rigid_bodies,
+                        &mut self.physics_body_state.throwables,
+                    ] {
                         for position in 0..pool.allocated_count() {
                             let slot = pool.roster.indices[position];
                             let component = pool
@@ -892,7 +899,7 @@ pub(in crate::app) fn finish_accepted(world: &mut bevy::prelude::World) -> Resul
     let Some(mut scene) = world.remove_resource::<PhysicsScene>() else {
         return Ok(());
     };
-    let Some(mut driver) = scene.simulation.take() else {
+    let Some(mut driver) = scene.physics_body_state.simulation.take() else {
         world.insert_resource(scene);
         return Err("physics shutdown driver is absent or reentered".into());
     };
@@ -963,7 +970,7 @@ pub(in crate::app) fn finish_accepted(world: &mut bevy::prelude::World) -> Resul
         })
         .ok_or_else(|| "physics shutdown live entities are absent".to_owned())
         .and_then(|result| result);
-    scene.simulation = Some(driver);
+    scene.physics_body_state.simulation = Some(driver);
     world.insert_resource(scene);
     result
 }

@@ -250,7 +250,11 @@ impl PhysicsScene {
             .document_hierarchy
             .bindings
             .iter()
-            .filter(|binding| self.rigid_placements.contains_key(&binding.child))
+            .filter(|binding| {
+                self.physics_body_state
+                    .rigid_placements
+                    .contains_key(&binding.child)
+            })
             .map(|binding| self.entity_registry.entities[binding.child].name.as_str())
     }
 
@@ -278,7 +282,7 @@ impl PhysicsScene {
             let actor = entity
                 .components
                 .reference_actor
-                .and_then(|handle| self.actors.actors.get(handle.slot))
+                .and_then(|handle| self.physics_body_state.actors.actors.get(handle.slot))
                 .ok_or("bound document actor absent")?;
             if actor.binding.entity != Some(binding.parent) || actor.binding.joint != binding.joint
             {
@@ -664,9 +668,13 @@ impl PhysicsScene {
             let parent_handle = self.reference_actor(parent, registry)?;
             let child_actor = child_handle.slot as usize;
             let parent_actor = parent_handle.slot as usize;
-            let child_generation = self.actors.actors[child_actor].owner.generation;
-            let parent_generation = self.actors.actors[parent_actor].owner.generation;
-            self.actors.actors[parent_actor]
+            let child_generation = self.physics_body_state.actors.actors[child_actor]
+                .owner
+                .generation;
+            let parent_generation = self.physics_body_state.actors.actors[parent_actor]
+                .owner
+                .generation;
+            self.physics_body_state.actors.actors[parent_actor]
                 .children
                 .try_reserve(1)
                 .map_err(|error| format!("bound actor child list: {error}"))?;
@@ -679,8 +687,10 @@ impl PhysicsScene {
                 self.entity_registry.entities[parent].shared,
                 self.entity_registry.entities[child].shared,
             )?;
-            self.actors.actors[parent_actor].children.push(child_actor);
-            let actor = &mut self.actors.actors[child_actor];
+            self.physics_body_state.actors.actors[parent_actor]
+                .children
+                .push(child_actor);
+            let actor = &mut self.physics_body_state.actors.actors[child_actor];
             actor.parent = Some(parent_actor);
             actor.binding.entity = Some(parent);
             actor.binding.joint = joint;
@@ -734,7 +744,7 @@ impl PhysicsScene {
         let binding = &self.persistent_world.document_hierarchy.bindings[index];
         let child_actor = self.attachment_actor(child, binding.child_actor)?;
         let parent_actor = self.attachment_actor(binding.parent, binding.parent_actor)?;
-        let position = self.actors.actors[parent_actor]
+        let position = self.physics_body_state.actors.actors[parent_actor]
             .children
             .iter()
             .position(|&value| value == child_actor)
@@ -743,8 +753,10 @@ impl PhysicsScene {
             self.entity_registry.entities[binding.parent].shared,
             self.entity_registry.entities[child].shared,
         )?;
-        self.actors.actors[parent_actor].children.remove(position);
-        let actor = &mut self.actors.actors[child_actor];
+        self.physics_body_state.actors.actors[parent_actor]
+            .children
+            .remove(position);
+        let actor = &mut self.physics_body_state.actors.actors[child_actor];
         actor.parent = None;
         actor.binding.entity = None;
         self.entity_registry.entities[child].entity_flags &= !0x80;
@@ -766,7 +778,9 @@ impl PhysicsScene {
                 .external_joints
                 .remove(&(parent_index, joint));
         }
-        self.actors.propagate_body_flag(parent_actor, false)
+        self.physics_body_state
+            .actors
+            .propagate_body_flag(parent_actor, false)
     }
 
     fn attachment_actor(
@@ -775,6 +789,7 @@ impl PhysicsScene {
         (handle, generation): (ComponentHandle, u32),
     ) -> Result<usize, String> {
         let actor = self
+            .physics_body_state
             .actors
             .actors
             .get(handle.slot)
@@ -932,7 +947,8 @@ impl PhysicsScene {
             // Ancestor render owners keep publishing their own motion. Only
             // the actually admitted RigidBody invokes808880 here; base entity
             // ancestors supply dependency frames, never a replacement renderer.
-            let Some(&placement) = self.rigid_placements.get(&binding.child) else {
+            let Some(&placement) = self.physics_body_state.rigid_placements.get(&binding.child)
+            else {
                 continue;
             };
             let child = &self.entity_registry.entities[binding.child];
@@ -945,7 +961,7 @@ impl PhysicsScene {
             let actor = child
                 .components
                 .reference_actor
-                .and_then(|handle| self.actors.actors.get(handle.slot));
+                .and_then(|handle| self.physics_body_state.actors.actors.get(handle.slot));
             let Some(actor) = actor else {
                 if child.entity_flags & 3 != 0 || child.retired {
                     continue;
@@ -1004,6 +1020,7 @@ impl PhysicsScene {
             //publisher uses. A runtime attachment pose is not that baseline:
             //pulling an object before binding must not rebase it to its spawn.
             let initial = *self
+                .physics_body_state
                 .initial_rigid_frames
                 .get(&binding.child)
                 .ok_or("bound render original rigid frame absent")?;

@@ -207,6 +207,7 @@ impl PhysicsScene {
             [[0.; 3]; 2]
         };
         let actor = self
+            .physics_body_state
             .actors
             .actors
             .get_mut(handle.slot)

@@ -72,7 +72,7 @@ fn placement_alignment(
     placements: &super::super::RenderSourcePlacements,
     bindings: Option<&super::super::model_motion::ModelMotionBindings>,
 ) -> Result<Option<([f32; 3], [f32; 3], [f32; 3], f32)>, String> {
-    let Some(&placement) = scene.rigid_placements.get(&index) else {
+    let Some(&placement) = scene.physics_body_state.rigid_placements.get(&index) else {
         return Ok(None);
     };
     let Some(initial_render) = bindings.and_then(|bindings| bindings.initial_pose(placement))
@@ -80,6 +80,7 @@ fn placement_alignment(
         return Ok(None);
     };
     let initial_body = *scene
+        .physics_body_state
         .initial_rigid_frames
         .get(&index)
         .ok_or("carry alignment original body absent")?;
@@ -128,11 +129,11 @@ pub(in crate::app) fn describe_pose(
         return Ok(format!("carry target={id:?} actual_scene_absent=true"));
     };
     let entity = &scene.entity_registry.entities[index];
-    let _=writeln!(out,"carry_pose target={id:?} name={} live={:?} parent={:?} entity_frame={:?} initial_rigid_frame={:?}",entity.name,live.stage(id),live.parent(id),entity.frame,scene.initial_rigid_frames.get(&index));
+    let _=writeln!(out,"carry_pose target={id:?} name={} live={:?} parent={:?} entity_frame={:?} initial_rigid_frame={:?}",entity.name,live.stage(id),live.parent(id),entity.frame,scene.physics_body_state.initial_rigid_frames.get(&index));
     if let Some(actor) = entity
         .components
         .reference_actor
-        .and_then(|handle| scene.actors.actors.get(handle.slot))
+        .and_then(|handle| scene.physics_body_state.actors.actors.get(handle.slot))
     {
         let _ = writeln!(
             out,
@@ -180,7 +181,7 @@ pub(in crate::app) fn describe_pose(
             }
         }
     }
-    if let Some(&placement) = scene.rigid_placements.get(&index) {
+    if let Some(&placement) = scene.physics_body_state.rigid_placements.get(&index) {
         if let Some(model) = world
             .get_resource::<super::super::RenderSourcePlacements>()
             .and_then(|owner| owner.0.get(placement))
@@ -505,7 +506,7 @@ impl CarryHost<'_> {
             .ok_or("carry entity has no published frame".into())
     }
     fn center(&self, index: usize, frame: ReferenceFrame) -> Result<Vec3, String> {
-        let Some(&placement) = self.scene.rigid_placements.get(&index) else {
+        let Some(&placement) = self.scene.physics_body_state.rigid_placements.get(&index) else {
             return Ok(Vec3::from_array(frame.position)); //878230 null render-entity branch.
         };
         let bounds = self

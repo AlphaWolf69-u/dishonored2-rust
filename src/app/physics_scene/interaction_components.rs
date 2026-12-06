@@ -704,7 +704,7 @@ impl PhysicsScene {
             .entity_registry
             .shared_indices
             .get(&id)
-            .and_then(|i| self.rigid_placements.get(i))
+            .and_then(|i| self.physics_body_state.rigid_placements.get(i))
         {
             let index = sources
                 .0
@@ -756,7 +756,8 @@ impl PhysicsScene {
             .owner
             .entity
             .ok_or("carry context entity absent")?;
-        let bounds = if let Some(&placement) = self.rigid_placements.get(&index) {
+        let bounds = if let Some(&placement) = self.physics_body_state.rigid_placements.get(&index)
+        {
             let bounds = sources
                 .0
                 .iter()
@@ -1270,11 +1271,11 @@ impl PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[2] {
             membership!(self.winds)
         } else if handle.class_id == self.entity_registry.classes[3] {
-            membership!(self.actors.actors)
+            membership!(self.physics_body_state.actors.actors)
         } else if handle.class_id == self.entity_registry.classes[4] {
             membership!(self.audios)
         } else if handle.class_id == self.entity_registry.classes[59] {
-            membership!(self.constraints)
+            membership!(self.physics_body_state.constraints)
         } else if handle.class_id == self.entity_registry.classes[58] {
             membership!(self.static_usables)
         } else if handle.class_id == self.entity_registry.classes[5] {
@@ -1298,13 +1299,13 @@ impl PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[13] {
             membership!(self.projectiles)
         } else if handle.class_id == self.entity_registry.classes[14] {
-            membership!(self.level_bodies)
+            membership!(self.physics_body_state.level_bodies)
         } else if handle.class_id == self.entity_registry.classes[62] {
-            membership!(self.animated_bodies)
+            membership!(self.physics_body_state.animated_bodies)
         } else if handle.class_id == self.entity_registry.classes[63] {
             membership!(self.persistent_world.flammables)
         } else if handle.class_id == self.entity_registry.classes[15] {
-            membership!(self.animations)
+            membership!(self.physics_body_state.animations)
         } else if handle.class_id == self.entity_registry.classes[16] {
             membership!(self.persistent_world.health_doors)
         } else if handle.class_id == self.entity_registry.classes[17] {
@@ -1457,9 +1458,9 @@ impl PhysicsScene {
         let world = &mut *guard;
         scene_publication_events!(self, registry, events);
         let pool = if handle.class_id == self.entity_registry.classes[14] {
-            &mut self.level_bodies
+            &mut self.physics_body_state.level_bodies
         } else {
-            &mut self.animated_bodies
+            &mut self.physics_body_state.animated_bodies
         };
         pool.get_mut(handle.slot)
             .ok_or("PhysicsWorld component absent")?

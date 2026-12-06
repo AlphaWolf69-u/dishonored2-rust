@@ -134,7 +134,8 @@ impl PhysicsScene {
             .components
             .reference_actor
             .ok_or("player reference component is absent")?;
-        self.actors
+        self.physics_body_state
+            .actors
             .actors
             .get_mut(handle.slot)
             .ok_or("player reference actor retired")?
@@ -152,12 +153,14 @@ impl PhysicsScene {
         //Host: the actual Player movement/tag publication replaces its native
         //movement-body producer. Descendant alternate bodies still require
         //the ordinary752260/7545a0 PRE traversal, not just rendered bindings.
-        if self.actors.actors[handle.slot as usize].flags & 0x20 != 0 {
+        if self.physics_body_state.actors.actors[handle.slot as usize].flags & 0x20 != 0 {
             self.request_pre_physics_actor(handle.slot as usize)?;
         }
         self.request_post_physics_actor(
             handle.slot as usize,
-            self.actors.actors[handle.slot as usize].owner.generation,
+            self.physics_body_state.actors.actors[handle.slot as usize]
+                .owner
+                .generation,
         )?;
         Ok(())
     }

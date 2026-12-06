@@ -100,6 +100,7 @@ impl AnimBaseComponent {
 impl PhysicsScene {
     pub(super) fn initialize_animation(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let animation = self
+            .physics_body_state
             .animations
             .get_mut(handle.slot)
             .ok_or("AnimBase payload absent")?;
@@ -112,8 +113,9 @@ impl PhysicsScene {
         Ok(())
     }
     pub(super) fn start_animation(&mut self, handle: ComponentHandle) -> Result<(), String> {
-        self.animation_audio_pending = true;
+        self.physics_body_state.animation_audio_pending = true;
         let animation = self
+            .physics_body_state
             .animations
             .get_mut(handle.slot)
             .ok_or("AnimBase payload absent")?;
@@ -142,6 +144,7 @@ impl PhysicsScene {
         events: &mut crate::gameplay::entity_events::EntityEvents,
     ) -> Result<(), String> {
         let animation = self
+            .physics_body_state
             .animations
             .get_mut(handle.slot)
             .ok_or("AnimBase payload absent")?;
@@ -168,6 +171,7 @@ impl PhysicsScene {
     }
     pub(super) fn retire_animation(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let animation = self
+            .physics_body_state
             .animations
             .get_mut(handle.slot)
             .ok_or("AnimBase payload absent")?;
@@ -204,6 +208,7 @@ impl PhysicsScene {
             .components
             .find_component([self.entity_registry.classes[15]; 2], flags, |handle| {
                 let component = self
+                    .physics_body_state
                     .animations
                     .get(handle.slot)
                     .ok_or("AnimBase component absent")?;
@@ -229,6 +234,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         Ok(self
+            .physics_body_state
             .animations
             .get(handle.slot)
             .ok_or("AnimBase component absent")?
@@ -259,6 +265,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         let animation = self
+            .physics_body_state
             .animations
             .get(handle.slot)
             .ok_or("AnimBase component absent")?;
@@ -276,6 +283,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         Ok(self
+            .physics_body_state
             .animations
             .get(handle.slot)
             .ok_or("AnimBase payload absent")?
@@ -291,6 +299,7 @@ impl PhysicsScene {
             .animation_handle_with_flags(id, [0x20, 0])?
             .ok_or("AnimBase not initialized for binding")?;
         let matrix = self
+            .physics_body_state
             .animations
             .get(handle.slot)
             .and_then(|animation| animation.matrices.get(joint))
@@ -313,6 +322,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         Ok(self
+            .physics_body_state
             .animations
             .get(handle.slot)
             .ok_or("AnimBase payload absent")?
@@ -326,6 +336,7 @@ impl PhysicsScene {
             return Ok(false);
         };
         Ok(self
+            .physics_body_state
             .animations
             .get(handle.slot)
             .ok_or("AnimBase payload absent")?
@@ -348,7 +359,8 @@ impl PhysicsScene {
             .shared_indices
             .get(&id)
             .ok_or("AnimBase binding header absent")?;
-        self.animations
+        self.physics_body_state
+            .animations
             .get_mut(handle.slot)
             .ok_or("AnimBase payload absent")?
             .sample(0.)?;
@@ -361,7 +373,11 @@ impl PhysicsScene {
         parent: usize,
         advancing: bool,
     ) -> Result<(), String> {
-        let animation = self.animations.get(slot).ok_or("AnimBase payload absent")?;
+        let animation = self
+            .physics_body_state
+            .animations
+            .get(slot)
+            .ok_or("AnimBase payload absent")?;
         let mut schedule = false;
         for binding in self
             .persistent_world
@@ -422,6 +438,7 @@ impl PhysicsScene {
             return Ok(false);
         };
         let animation = self
+            .physics_body_state
             .animations
             .get_mut(handle.slot)
             .ok_or("AnimBase component absent")?;
@@ -438,9 +455,10 @@ impl PhysicsScene {
         mut frames: Option<&mut super::super::joint_frames::JointFrames>,
         mut events: Option<&mut crate::gameplay::entity_events::EntityEvents>,
     ) -> Result<(), String> {
-        for position in 0..self.animations.allocated_count() {
-            let slot = self.animations.roster.indices[position];
+        for position in 0..self.physics_body_state.animations.allocated_count() {
+            let slot = self.physics_body_state.animations.roster.indices[position];
             let animation = self
+                .physics_body_state
                 .animations
                 .get_mut(slot)
                 .ok_or("AnimBase roster slot absent")?;
@@ -516,15 +534,16 @@ impl PhysicsScene {
 pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<(), String> {
     if !world
         .get_resource::<PhysicsScene>()
-        .is_some_and(|scene| scene.animation_audio_pending)
+        .is_some_and(|scene| scene.physics_body_state.animation_audio_pending)
     {
         return Ok(());
     }
     world.resource_scope(|world, mut scene: bevy::prelude::Mut<PhysicsScene>| {
         let mut pending = false;
-        for position in 0..scene.animations.allocated_count() {
-            let slot = scene.animations.roster.indices[position];
+        for position in 0..scene.physics_body_state.animations.allocated_count() {
+            let slot = scene.physics_body_state.animations.roster.indices[position];
             let animation = scene
+                .physics_body_state
                 .animations
                 .get(slot)
                 .ok_or("AnimBase admission slot absent")?;
@@ -532,11 +551,21 @@ pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<
                 continue;
             }
             let Some(rig) = animation.rig.clone() else {
-                scene.animations.get_mut(slot).unwrap().audio_ready = true;
+                scene
+                    .physics_body_state
+                    .animations
+                    .get_mut(slot)
+                    .unwrap()
+                    .audio_ready = true;
                 continue;
             };
             if !rig.has_sounds {
-                scene.animations.get_mut(slot).unwrap().audio_ready = true;
+                scene
+                    .physics_body_state
+                    .animations
+                    .get_mut(slot)
+                    .unwrap()
+                    .audio_ready = true;
                 continue;
             }
             let index = animation
@@ -547,7 +576,12 @@ pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<
             let source = crate::gameplay::sound::component::AnimationSource::Runtime(id);
             if let Some(scope) = animation.audio_scope.clone() {
                 let ready = super::super::audio::events_ready(world, &scope)?;
-                scene.animations.get_mut(slot).unwrap().audio_ready = ready;
+                scene
+                    .physics_body_state
+                    .animations
+                    .get_mut(slot)
+                    .unwrap()
+                    .audio_ready = ready;
                 pending |= !ready;
                 continue;
             }
@@ -561,7 +595,12 @@ pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<
                 scene.admit_animation_audio(live, name, scope.clone())?
             };
             let Some((handle, generation)) = recipient else {
-                scene.animations.get_mut(slot).unwrap().audio_ready = true;
+                scene
+                    .physics_body_state
+                    .animations
+                    .get_mut(slot)
+                    .unwrap()
+                    .audio_ready = true;
                 continue;
             };
             super::super::audio::reserve_events(
@@ -580,22 +619,30 @@ pub(in crate::app) fn prepare_audio(world: &mut bevy::prelude::World) -> Result<
                     scene.admit_animation_audio_joint(handle, generation, joint, source, range)?;
                     frames.admit_audio(source, scale, joint, initial)?;
                 }
-                frames.publish_audio(source, &scene.animations.get(slot).unwrap().matrices);
+                frames.publish_audio(
+                    source,
+                    &scene
+                        .physics_body_state
+                        .animations
+                        .get(slot)
+                        .unwrap()
+                        .matrices,
+                );
             }
             let ready = super::super::audio::events_ready(world, &scope)?;
-            let animation = scene.animations.get_mut(slot).unwrap();
+            let animation = scene.physics_body_state.animations.get_mut(slot).unwrap();
             animation.audio_scope = Some(scope);
             animation.audio_ready = ready;
             pending |= !ready;
         }
-        scene.animation_audio_pending = pending;
+        scene.physics_body_state.animation_audio_pending = pending;
         Ok(())
     })
 }
 pub(in crate::app) fn audio_pending(world: &bevy::prelude::World) -> bool {
     world
         .get_resource::<PhysicsScene>()
-        .is_some_and(|scene| scene.animation_audio_pending)
+        .is_some_and(|scene| scene.physics_body_state.animation_audio_pending)
 }
 pub(in crate::app) fn update(
     scene: Option<bevy::prelude::ResMut<PhysicsScene>>,
@@ -641,7 +688,7 @@ impl PhysicsScene {
                 return;
             }
         };
-        let Some(animation) = self.animations.get(handle.slot) else {
+        let Some(animation) = self.physics_body_state.animations.get(handle.slot) else {
             let _ = writeln!(report, "    AnimBase payload absent: {handle:?}");
             return;
         };

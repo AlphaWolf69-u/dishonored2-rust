@@ -259,6 +259,7 @@ impl PhysicsScene {
             .reference_actor
             .ok_or("pooled Cue reference actor absent")?;
         let actor = self
+            .physics_body_state
             .actors
             .actors
             .get_mut(handle.slot)

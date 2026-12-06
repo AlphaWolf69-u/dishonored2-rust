@@ -509,7 +509,8 @@ impl PhysicsScene {
         Ok(())
     }
     fn openables_active(&self) -> bool {
-        self.persistent_world.openable_updates_pending || self.static_usable_updates_pending
+        self.persistent_world.openable_updates_pending
+            || self.physics_body_state.static_usable_updates_pending
     }
     pub(in crate::app) fn prepare_placed_openables(
         &mut self,

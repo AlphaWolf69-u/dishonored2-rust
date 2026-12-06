@@ -241,9 +241,9 @@ impl PhysicsScene {
                 }
                 let handle = CollisionUserData::decode(body.user_data)?.component;
                 let pool = if handle.class_id == self.entity_registry.classes[8] {
-                    &self.rigid_bodies
+                    &self.physics_body_state.rigid_bodies
                 } else if handle.class_id == self.entity_registry.classes[12] {
-                    &self.throwables
+                    &self.physics_body_state.throwables
                 } else {
                     return Err("water force body is not PhysicsBase".into());
                 };

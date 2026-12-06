@@ -33,7 +33,8 @@ impl PhysicsScene {
         &self,
         placement: usize,
     ) -> impl Iterator<Item = EntityId> + '_ {
-        self.rigid_placements
+        self.physics_body_state
+            .rigid_placements
             .iter()
             .filter_map(move |(&index, &candidate)| {
                 (candidate == placement)
@@ -92,6 +93,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<Option<EntityId>, String> {
         let Some((&index, _)) = self
+            .physics_body_state
             .rigid_placements
             .iter()
             .find(|&(_, &value)| value == placement)
@@ -184,6 +186,7 @@ impl PhysicsScene {
             .reference_actor
         {
             let actor = self
+                .physics_body_state
                 .actors
                 .actors
                 .get_mut(handle.slot)
@@ -269,6 +272,7 @@ impl PhysicsScene {
         entity_events: &mut dyn super::constraint_removal::ListenerEdits,
     ) -> Result<(), String> {
         let component = self
+            .physics_body_state
             .constraints
             .get(handle.slot)
             .ok_or("constraint filter payload absent")?;
@@ -287,11 +291,12 @@ impl PhysicsScene {
             }
         }
         let world_bodies = if world_endpoint.iter().any(|&world| world) {
-            if self.level_bodies.allocated_count() != 1 {
+            if self.physics_body_state.level_bodies.allocated_count() != 1 {
                 return Err("constraint NULL PhysicsBase requires one actual worldspawn PhysicsWorld component".into());
             }
-            let slot = self.level_bodies.roster.indices[0];
+            let slot = self.physics_body_state.level_bodies.roster.indices[0];
             let level = self
+                .physics_body_state
                 .level_bodies
                 .get(slot)
                 .ok_or("constraint worldspawn PhysicsWorld roster stale")?;
@@ -353,6 +358,7 @@ impl PhysicsScene {
         //Retain accepted pair/callback progress on every result, before any
         //caller may unwind Init. Never repeat the refcount mutation on retry.
         let component = self
+            .physics_body_state
             .constraints
             .get_mut(handle.slot)
             .ok_or("constraint filter callback removed its journal owner")?;
@@ -370,9 +376,10 @@ impl PhysicsScene {
         events: &mut dyn super::constraint_removal::ListenerEdits,
     ) -> Result<(), String> {
         let mut position = 0;
-        while position < self.constraints.allocated_count() {
-            let slot = self.constraints.roster.indices[position];
+        while position < self.physics_body_state.constraints.allocated_count() {
+            let slot = self.physics_body_state.constraints.roster.indices[position];
             let progress = self
+                .physics_body_state
                 .constraints
                 .get(slot)
                 .ok_or("constraint filter journal roster stale")?
@@ -387,7 +394,14 @@ impl PhysicsScene {
                     events,
                 )?;
             }
-            if self.constraints.roster.indices.get(position) == Some(&slot) {
+            if self
+                .physics_body_state
+                .constraints
+                .roster
+                .indices
+                .get(position)
+                == Some(&slot)
+            {
                 position += 1;
             }
         }
@@ -413,13 +427,15 @@ impl PhysicsScene {
         mut visit: impl FnMut(ConstraintObservation<'_>) -> Result<(), String>,
     ) -> Result<(), String> {
         for &slot in self
+            .physics_body_state
             .constraints
             .roster
             .indices
             .iter()
-            .take(self.constraints.allocated_count())
+            .take(self.physics_body_state.constraints.allocated_count())
         {
             let component = self
+                .physics_body_state
                 .constraints
                 .get(slot)
                 .ok_or("constraint observation roster stale")?;
@@ -477,6 +493,7 @@ impl PhysicsScene {
             let handle = ComponentHandle::from_packed(packed)?;
             if handle.class_id == self.entity_registry.classes[59] {
                 let component = self
+                    .physics_body_state
                     .constraints
                     .get(handle.slot)
                     .ok_or("placed motor component slot absent")?;
@@ -658,7 +675,7 @@ impl PhysicsScene {
                     .iter()
                     .enumerate()
                     .any(|(index, name)| name.is_none() || missing[index])
-                && self.level_bodies.allocated_count() != 1
+                && self.physics_body_state.level_bodies.allocated_count() != 1
             {
                 warn!("constraint {} {} remains unhosted: actual NULL PhysicsBase worldspawn body-batch provider required",
                     binding.entity, binding.slot);
@@ -810,7 +827,8 @@ impl PhysicsScene {
                 registry,
                 immediate,
             )? {
-                self.constraints
+                self.physics_body_state
+                    .constraints
                     .get_mut(handle.slot)
                     .ok_or("constraint admitted payload absent")?
                     .missing_endpoint_world = missing;
@@ -839,7 +857,7 @@ impl PhysicsScene {
         }
         ComponentFactory {
             declaration,
-            pool: &mut self.constraints,
+            pool: &mut self.physics_body_state.constraints,
             registry,
             grow_one_at_a_time: false,
         }
@@ -900,6 +918,7 @@ impl PhysicsScene {
         handle: ComponentHandle,
     ) -> Result<(), String> {
         let component = self
+            .physics_body_state
             .constraints
             .get(handle.slot)
             .ok_or("constraint Init slot absent")?;
@@ -920,6 +939,7 @@ impl PhysicsScene {
             let endpoints = definition.endpoints();
             for endpoint in 0..2 {
                 if self
+                    .physics_body_state
                     .constraints
                     .get(handle.slot)
                     .unwrap()
@@ -936,13 +956,26 @@ impl PhysicsScene {
                     registry,
                     events,
                 )?;
-                let component = self.constraints.get_mut(handle.slot).unwrap();
+                let component = self
+                    .physics_body_state
+                    .constraints
+                    .get_mut(handle.slot)
+                    .unwrap();
                 component.bodies[endpoint] = body;
                 component.endpoints_resolved |= 1 << endpoint;
             }
-            let bodies = self.constraints.get(handle.slot).unwrap().bodies;
+            let bodies = self
+                .physics_body_state
+                .constraints
+                .get(handle.slot)
+                .unwrap()
+                .bodies;
             if bodies[0] == bodies[1] {
-                let component = self.constraints.get_mut(handle.slot).unwrap();
+                let component = self
+                    .physics_body_state
+                    .constraints
+                    .get_mut(handle.slot)
+                    .unwrap();
                 component.initialized = true;
                 component.owner.mark_initialized();
                 return Ok(()); //source no-joint return, not a synthetic body.
@@ -958,27 +991,47 @@ impl PhysicsScene {
                 .write()
                 .map_err(|_| "constraint world owner poisoned")?;
             let joint = world.storage.add_joint(bodies, settings, timespace)?;
-            let component = self.constraints.get_mut(handle.slot).unwrap();
+            let component = self
+                .physics_body_state
+                .constraints
+                .get_mut(handle.slot)
+                .unwrap();
             component.joint = Some(joint);
             component.observer_phase = 1;
         }
-        if self.constraints.get(handle.slot).unwrap().observer_phase == 1 {
+        if self
+            .physics_body_state
+            .constraints
+            .get(handle.slot)
+            .unwrap()
+            .observer_phase
+            == 1
+        {
             //7164c0 is consolidated at the world's actual body-unpublish
             //boundary. The real Removed signal still owns716560 withdrawal.
             self.component_lifecycle
                 .signals
                 .constraint_removed
                 .subscribe(handle.packed() as usize, generation as usize);
-            self.constraints
+            self.physics_body_state
+                .constraints
                 .get_mut(handle.slot)
                 .unwrap()
                 .observer_phase = 2;
         }
-        if self.constraints.get(handle.slot).unwrap().observer_phase == 2 {
+        if self
+            .physics_body_state
+            .constraints
+            .get(handle.slot)
+            .unwrap()
+            .observer_phase
+            == 2
+        {
             if definition.disable_collision {
                 self.publish_constraint_collision_ignore(handle, registry, events)?;
             }
-            self.constraints
+            self.physics_body_state
+                .constraints
                 .get_mut(handle.slot)
                 .ok_or("constraint filter callback released Init owner")?
                 .observer_phase = 3;
@@ -995,7 +1048,11 @@ impl PhysicsScene {
                 },
             );
         }
-        let component = self.constraints.get_mut(handle.slot).unwrap();
+        let component = self
+            .physics_body_state
+            .constraints
+            .get_mut(handle.slot)
+            .unwrap();
         component.initialized = true;
         component.owner.mark_initialized();
         Ok(())
@@ -1004,6 +1061,7 @@ impl PhysicsScene {
     ///until ALL body Start callbacks in that same batch have published.
     pub(super) fn start_constraint(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self
+            .physics_body_state
             .constraints
             .get_mut(handle.slot)
             .ok_or("constraint Start slot absent")?;
@@ -1013,7 +1071,7 @@ impl PhysicsScene {
         component.started = true;
         if component.joint.is_some() {
             component.pending_enable = true;
-            self.constraints_pending_enable = true;
+            self.physics_body_state.constraints_pending_enable = true;
             let index = component
                 .owner
                 .entity
@@ -1029,6 +1087,7 @@ impl PhysicsScene {
     }
     pub(super) fn stop_constraint(&mut self, handle: ComponentHandle) -> Result<(), String> {
         let component = self
+            .physics_body_state
             .constraints
             .get_mut(handle.slot)
             .ok_or("constraint Stop slot absent")?;
@@ -1043,6 +1102,7 @@ impl PhysicsScene {
         entity_events: &mut dyn super::constraint_removal::ListenerEdits,
     ) -> Result<(), String> {
         let progress = self
+            .physics_body_state
             .constraints
             .get(handle.slot)
             .ok_or("constraint Deinit slot absent")?
@@ -1051,6 +1111,7 @@ impl PhysicsScene {
             self.publish_constraint_collision_ignore(handle, registry, entity_events)?;
         }
         let component = self
+            .physics_body_state
             .constraints
             .get(handle.slot)
             .ok_or("constraint Deinit slot absent")?;
@@ -1067,7 +1128,7 @@ impl PhysicsScene {
                 .storage
                 .remove_joint(&mut world.geometry, &mut publication, joint, true)?;
         }
-        let Some(component) = self.constraints.get_mut(handle.slot) else {
+        let Some(component) = self.physics_body_state.constraints.get_mut(handle.slot) else {
             return Ok(());
         };
         if component.owner.generation != generation {
@@ -1133,6 +1194,7 @@ impl PhysicsScene {
             return Err("constraint timespace callback identity differs".into());
         }
         let component = self
+            .physics_body_state
             .constraints
             .get(handle.slot)
             .ok_or("constraint callback slot absent")?;
@@ -1170,14 +1232,15 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
         entity_events: &mut EntityEvents,
     ) -> Result<bool, String> {
-        if !self.constraints_pending_enable {
+        if !self.physics_body_state.constraints_pending_enable {
             return Ok(true);
         }
         let mut pending = false;
         let mut position = 0;
-        while position < self.constraints.allocated_count() {
-            let slot = self.constraints.roster.indices[position];
+        while position < self.physics_body_state.constraints.allocated_count() {
+            let slot = self.physics_body_state.constraints.roster.indices[position];
             let component = self
+                .physics_body_state
                 .constraints
                 .get(slot)
                 .ok_or("constraint admission roster stale")?;
@@ -1193,17 +1256,41 @@ impl PhysicsScene {
                 .write()
                 .map_err(|_| "constraint admission world poisoned")?;
             let world = &mut *guard;
-            if self.constraints.get(slot).unwrap().enable_phase == 0 {
+            if self
+                .physics_body_state
+                .constraints
+                .get(slot)
+                .unwrap()
+                .enable_phase
+                == 0
+            {
                 if !world.storage.joint_endpoints_ready(joint)? {
                     pending = true;
                     position += 1;
                     continue;
                 }
-                self.constraints.get_mut(slot).unwrap().enable_phase = 1;
+                self.physics_body_state
+                    .constraints
+                    .get_mut(slot)
+                    .unwrap()
+                    .enable_phase = 1;
             }
-            if self.constraints.get(slot).unwrap().enable_phase == 1 {
+            if self
+                .physics_body_state
+                .constraints
+                .get(slot)
+                .unwrap()
+                .enable_phase
+                == 1
+            {
                 // 714cd0 passes zero to c91140 when the motor starts enabled.
-                let settings = self.constraints.get(slot).unwrap().definition.settings();
+                let settings = self
+                    .physics_body_state
+                    .constraints
+                    .get(slot)
+                    .unwrap()
+                    .definition
+                    .settings();
                 let keep_asleep = !(settings.motor.is_some() && settings.started);
                 {
                     scene_publication_events!(self, registry, publication, &mut *entity_events);
@@ -1215,7 +1302,11 @@ impl PhysicsScene {
                         keep_asleep,
                     )?;
                 }
-                self.constraints.get_mut(slot).unwrap().enable_phase = 2;
+                self.physics_body_state
+                    .constraints
+                    .get_mut(slot)
+                    .unwrap()
+                    .enable_phase = 2;
             }
             {
                 scene_publication_events!(self, registry, publication, &mut *entity_events);
@@ -1227,28 +1318,37 @@ impl PhysicsScene {
             }
             //A source removal callback may have released this exact slot;
             //the shared registry still controls when any generation is reused.
-            if let Some(component) = self.constraints.get_mut(slot) {
+            if let Some(component) = self.physics_body_state.constraints.get_mut(slot) {
                 if component.joint == Some(joint) {
                     component.pending_enable = false;
                     component.enable_phase = 0;
                 }
             }
-            if self.constraints.roster.indices.get(position) == Some(&slot) {
+            if self
+                .physics_body_state
+                .constraints
+                .roster
+                .indices
+                .get(position)
+                == Some(&slot)
+            {
                 position += 1;
             }
         }
         pending |= self
+            .physics_body_state
             .constraints
             .roster
             .indices
             .iter()
-            .take(self.constraints.allocated_count())
+            .take(self.physics_body_state.constraints.allocated_count())
             .any(|&slot| {
-                self.constraints
+                self.physics_body_state
+                    .constraints
                     .get(slot)
                     .is_some_and(|component| component.pending_enable)
             });
-        self.constraints_pending_enable = pending;
+        self.physics_body_state.constraints_pending_enable = pending;
         Ok(!pending)
     }
 }

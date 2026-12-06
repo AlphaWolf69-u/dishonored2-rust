@@ -128,12 +128,14 @@ impl PhysicsScene {
             }
             let movement = component.movement_body()?;
             let actor = self
+                .physics_body_state
                 .actors
                 .bodies
                 .get(movement)
                 .and_then(|body| body.actor)
                 .ok_or("document actor absent")?;
-            self.actors
+            self.physics_body_state
+                .actors
                 .actors
                 .get_at(actor)
                 .ok_or("document actor is stale")?;

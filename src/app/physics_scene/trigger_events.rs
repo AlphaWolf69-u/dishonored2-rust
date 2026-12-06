@@ -195,6 +195,7 @@ impl PhysicsScene {
             .get(trigger.slot)
             .ok_or("trigger transition component absent")?;
         let movement = self
+            .physics_body_state
             .actors
             .bodies
             .get(component.movement_body)

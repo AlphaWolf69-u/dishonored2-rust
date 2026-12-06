@@ -28,9 +28,9 @@ impl PhysicsScene {
             //8097bc dispatches virtual10=7e7530, which unlinks the actual
             //component without initializing or publishing a substitute body.
             let pool = if handle.class_id == self.entity_registry.classes[8] {
-                &mut self.rigid_bodies
+                &mut self.physics_body_state.rigid_bodies
             } else {
-                &mut self.throwables
+                &mut self.physics_body_state.throwables
             };
             let component = pool
                 .get_mut(handle.slot)
@@ -38,7 +38,7 @@ impl PhysicsScene {
             self.entity_registry.entities[index]
                 .components
                 .release(handle, component)?;
-            self.rigid_placements.remove(&index);
+            self.physics_body_state.rigid_placements.remove(&index);
             return Ok(());
         }
         if component.is_initialized() {
@@ -177,7 +177,7 @@ impl PhysicsScene {
                 .get(body)
                 .ok_or("created rigid body absent")?
                 .transform;
-            self.initial_rigid_frames.insert(
+            self.physics_body_state.initial_rigid_frames.insert(
                 index,
                 crate::gameplay::reference_frame::ReferenceFrame {
                     position: [transform[3][0], transform[3][1], transform[3][2]],
@@ -240,6 +240,7 @@ impl PhysicsScene {
         }
         let movement = component.movement_body()?;
         let body = self
+            .physics_body_state
             .actors
             .bodies
             .get(movement)
@@ -247,19 +248,24 @@ impl PhysicsScene {
         if body.actor.is_some()
             || body.body_id & 0x00ff_ffff != 0x00ff_ffff
             || self
+                .physics_body_state
                 .actors
                 .actors
                 .iter()
                 .any(|actor| actor.current_body == movement || actor.default_body == movement)
-            || self.free_rigid_movement.contains(&movement)
+            || self
+                .physics_body_state
+                .free_rigid_movement
+                .contains(&movement)
         {
             return Err("missing-shape rigid interface remains referenced".into());
         }
-        self.free_rigid_movement
+        self.physics_body_state
+            .free_rigid_movement
             .try_reserve(1)
             .map_err(|error| format!("missing-shape rigid interface release: {error}"))?;
         self.rigid_pool_mut(handle.class_id)?.release(handle.slot)?;
-        self.free_rigid_movement.push(movement);
+        self.physics_body_state.free_rigid_movement.push(movement);
         self.entity_registry.declarations.remove(&handle.packed());
         Ok(true)
     }
@@ -427,9 +433,9 @@ impl PhysicsScene {
                     entities::rigid_body::BodyDefinition::Throwable(_) => 12 };
                 let declaration = self.entity_registry.types.declaration(self.entity_registry.factories[class], Arc::as_ptr(definition) as usize,
                     definition.scheduling.as_ref().clone())?;
-                let bodies = &mut self.actors.bodies;
-                let free = &mut self.free_rigid_movement;
-                let pool = match class { 8 => &mut self.rigid_bodies, 12 => &mut self.throwables, _ => unreachable!() };
+                let bodies = &mut self.physics_body_state.actors.bodies;
+                let free = &mut self.physics_body_state.free_rigid_movement;
+                let pool = match class { 8 => &mut self.physics_body_state.rigid_bodies, 12 => &mut self.physics_body_state.throwables, _ => unreachable!() };
                 let handle = ComponentFactory { declaration: &declaration, pool,
                     registry, grow_one_at_a_time: false }.create(&mut self.entity_registry.entities[index].components,
                         declaration.scheduling.starts_on_spawn(), |_,_,_| {
@@ -440,7 +446,7 @@ impl PhysicsScene {
                             component.bind_prepared_shape(source_index, resources)?;
                             Ok(component)
                         }, |_,_,_| Ok(()))?.ok_or("document rigid creation disabled")?;
-                if let Some(source_index) = source_index { self.rigid_placements.insert(index, source_index); }
+                if let Some(source_index) = source_index { self.physics_body_state.rigid_placements.insert(index, source_index); }
                 self.entity_registry.declarations.insert(handle.packed(), declaration);
                 projections[usize::from(source_index.is_some())] += 1;
                 Ok(())
@@ -523,17 +529,18 @@ impl PhysicsScene {
             }
         }
         let actor = self.reference_actor(index, registry)?;
-        if self.actors.bodies[movement].actor != Some(usize::from(actor.slot))
-            || self.actors.actors[usize::from(actor.slot)].current_body != movement
+        if self.physics_body_state.actors.bodies[movement].actor != Some(usize::from(actor.slot))
+            || self.physics_body_state.actors.actors[usize::from(actor.slot)].current_body
+                != movement
         {
-            self.actors.bodies[movement].body_id = body;
+            self.physics_body_state.actors.bodies[movement].body_id = body;
             //751050 must select the interface again after a finite Projectile
             //handoff, even when its retained reciprocal owner already matches.
-            let updates = &self.pre_updates;
-            self.actors.attach_body(
+            let updates = &self.physics_body_state.pre_updates;
+            self.physics_body_state.actors.attach_body(
                 usize::from(actor.slot),
                 movement,
-                self.pre_frame,
+                self.physics_body_state.pre_frame,
                 |actors, actor| {
                     updates.updates.enqueue(
                         crate::gameplay::physics_world::update_queue::ObjectReference::capture(
@@ -648,16 +655,25 @@ impl PhysicsScene {
             || Err("inactive rigid callback requested hierarchy update".into()),
         )?;
         if !component.activation_listener_registered() {
-            component.register_activation_listener(&mut self.body_activation_events)?;
+            component.register_activation_listener(
+                &mut self.physics_body_state.body_activation_events,
+            )?;
         }
         if !component.start_listeners_registered() {
             let generation = component.owner.generation;
             component.register_start_listeners(entity_events, self.owner_id, id, false, || {
-                if !self.rigid_wind_bodies.contains(&(handle, generation)) {
-                    self.rigid_wind_bodies
+                if !self
+                    .physics_body_state
+                    .rigid_wind_bodies
+                    .contains(&(handle, generation))
+                {
+                    self.physics_body_state
+                        .rigid_wind_bodies
                         .try_reserve(1)
                         .map_err(|error| format!("Wind body registration: {error}"))?;
-                    self.rigid_wind_bodies.push((handle, generation));
+                    self.physics_body_state
+                        .rigid_wind_bodies
+                        .push((handle, generation));
                 }
                 Ok(())
             })?;
@@ -694,15 +710,18 @@ impl PhysicsScene {
             let generation = component.owner.generation;
             component.unregister_start_listeners(entity_events, false, || {
                 if let Some(index) = self
+                    .physics_body_state
                     .rigid_wind_bodies
                     .iter()
                     .position(|entry| *entry == (handle, generation))
                 {
-                    self.rigid_wind_bodies.swap_remove(index);
+                    self.physics_body_state.rigid_wind_bodies.swap_remove(index);
                 }
                 Ok(())
             })?;
-            component.unregister_activation_listener(&mut self.body_activation_events)?;
+            component.unregister_activation_listener(
+                &mut self.physics_body_state.body_activation_events,
+            )?;
             component.advance_external_stop()?;
         }
         if step <= 1 {
@@ -721,8 +740,10 @@ impl PhysicsScene {
             .get_mut(handle.slot)
             .ok_or("rigid component slot is absent")?;
         let movement = component.movement_body()?;
-        if let Some(actor) = self.actors.bodies[movement].actor {
-            self.actors.detach_body(actor, movement)?;
+        if let Some(actor) = self.physics_body_state.actors.bodies[movement].actor {
+            self.physics_body_state
+                .actors
+                .detach_body(actor, movement)?;
         }
         component.clear_body_update_pause();
         component.advance_external_stop()?;

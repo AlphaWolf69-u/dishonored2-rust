@@ -104,6 +104,7 @@ impl PhysicsScene {
                             .any(|handle| {
                                 handle.class_id == self.entity_registry.classes[62]
                                     && self
+                                        .physics_body_state
                                         .animated_bodies
                                         .get(handle.slot)
                                         .is_some_and(|batch| !batch.bodies.is_empty())
@@ -226,7 +227,7 @@ impl PhysicsScene {
                 }
             }
             if let Some(h) = entity.components.reference_actor {
-                if let Some(actor) = self.actors.actors.get(h.slot) {
+                if let Some(actor) = self.physics_body_state.actors.actors.get(h.slot) {
                     writeln!(out,"reference_actor={h:?} flags={:#x} current_body={} default_body={} parent={:?} frame={:?} desired={:?} linear_requests={:?} angular_requests={:?}",actor.flags,actor.current_body,actor.default_body,actor.binding.entity,actor.frame.current,actor.motion,actor.requests[0],actor.requests[1]).unwrap();
                 }
             }

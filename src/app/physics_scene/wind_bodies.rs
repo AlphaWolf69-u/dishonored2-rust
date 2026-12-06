@@ -13,7 +13,9 @@ impl PhysicsScene {
         world_wind: Option<&Wind>,
         cursor: &mut usize,
     ) -> Result<(), String> {
-        while let Some(&(handle, generation)) = self.rigid_wind_bodies.get(*cursor) {
+        while let Some(&(handle, generation)) =
+            self.physics_body_state.rigid_wind_bodies.get(*cursor)
+        {
             let component = self.checked_rigid_component(handle, generation)?;
             let index = component
                 .owner

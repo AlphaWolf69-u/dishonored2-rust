@@ -12,6 +12,7 @@ impl PhysicsScene {
         id: EntityId,
     ) -> Result<Option<(i32, u32, [f32; 4], [f32; 4], [f32; 4])>, String> {
         let Some(frame) = self
+            .physics_body_state
             .simulation
             .as_ref()
             .and_then(|driver| driver.observed_completed_frame())
@@ -105,6 +106,7 @@ impl PhysicsScene {
             .read()
             .map_err(|_| "world-support physics owner poisoned")?;
         Ok(self
+            .physics_body_state
             .simulation
             .as_ref()
             .and_then(|driver| driver.observe_world_support(&storage.storage, body)))
@@ -136,6 +138,7 @@ impl PhysicsScene {
             .read()
             .map_err(|_| "contact observation physics world poisoned")?;
         Ok(self
+            .physics_body_state
             .simulation
             .as_ref()
             .and_then(|driver| driver.observe_body_contact(&world.storage, body)))
@@ -157,7 +160,7 @@ impl PhysicsScene {
         };
         let storage = &guard.storage;
         let _ = writeln!(report, "\nCanonical rigid owners (nearest32 plus last actual melee contact): last_hit={last_hit:?} frame_idle={:?} active_bodies={}",
-            self.simulation.as_ref().map(|driver| driver.is_idle()), storage.bodies.active_body_ids().len());
+            self.physics_body_state.simulation.as_ref().map(|driver| driver.is_idle()), storage.bodies.active_body_ids().len());
         let _ = writeln!(
             report,
             "  physics_step duration={:?} contact_distance_scale={:?} tolerance={}",
@@ -169,15 +172,18 @@ impl PhysicsScene {
             if let Some(id) = hit.body_id {
                 let body = storage.bodies.get(id);
                 let _ = writeln!(report, "  last_contact_body id={id:#x} current={body:?}");
-                if let Some(driver) = self.simulation.as_ref() {
+                if let Some(driver) = self.physics_body_state.simulation.as_ref() {
                     driver.write_body_diagnostics(storage, id, report);
                 }
             }
         }
         let mut nearest = Vec::new();
-        for (family, pool) in [&self.rigid_bodies, &self.throwables]
-            .into_iter()
-            .enumerate()
+        for (family, pool) in [
+            &self.physics_body_state.rigid_bodies,
+            &self.physics_body_state.throwables,
+        ]
+        .into_iter()
+        .enumerate()
         {
             for &slot in pool
                 .roster
@@ -219,9 +225,9 @@ impl PhysicsScene {
                 ordinary += 1;
             }
             let pool = if family == 0 {
-                &self.rigid_bodies
+                &self.physics_body_state.rigid_bodies
             } else {
-                &self.throwables
+                &self.physics_body_state.throwables
             };
             let Some(component) = pool.get(slot) else {
                 continue;
@@ -237,7 +243,7 @@ impl PhysicsScene {
                 component.owner.flags, entity.entity_flags, self.entity_flags_d4.get(index), entity.entity_flags_d7,
                 component.body(), entity.timespace, entity.frame, component.velocities);
             if let Ok(movement) = movement {
-                if let Some(link) = self.actors.bodies.get(movement) {
+                if let Some(link) = self.physics_body_state.actors.bodies.get(movement) {
                     let _ = writeln!(
                         report,
                         "    interface actor={:?} body={:#x}",
@@ -245,7 +251,7 @@ impl PhysicsScene {
                     );
                     if let Some(actor) = link
                         .actor
-                        .and_then(|actor| self.actors.actors.get_at(actor))
+                        .and_then(|actor| self.physics_body_state.actors.actors.get_at(actor))
                     {
                         let _ = writeln!(report, "    actor current={} default={} flags={:#x} parent={:?} binding_entity={:?} frame={:?} motion={:?}",
                             actor.current_body, actor.default_body, actor.flags, actor.parent, actor.binding.entity,
@@ -289,15 +295,15 @@ impl PhysicsScene {
                         }
                     }
                 }
-                if let Some(driver) = self.simulation.as_ref() {
+                if let Some(driver) = self.physics_body_state.simulation.as_ref() {
                     driver.write_body_diagnostics(storage, body.id, report);
                 }
             }
-            if let Some(&placement) = self.rigid_placements.get(&index) {
+            if let Some(&placement) = self.physics_body_state.rigid_placements.get(&index) {
                 let _ = writeln!(
                     report,
                     "    render placement={placement} initial_body_frame={:?}",
-                    self.initial_rigid_frames.get(&index)
+                    self.physics_body_state.initial_rigid_frames.get(&index)
                 );
                 if let Some(model) = world
                     .get_resource::<super::super::RenderSourcePlacements>()

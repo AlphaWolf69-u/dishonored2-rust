@@ -985,11 +985,11 @@ impl PhysicsScene {
                         |_, _, _| Ok(()),
                     )?,
                     Kind::Rigid(value) => {
-                        let bodies = &mut self.actors.bodies;
-                        let free = &mut self.free_rigid_movement;
+                        let bodies = &mut self.physics_body_state.actors.bodies;
+                        let free = &mut self.physics_body_state.free_rigid_movement;
                         ComponentFactory {
                             declaration: &declaration,
-                            pool: &mut self.rigid_bodies,
+                            pool: &mut self.physics_body_state.rigid_bodies,
                             registry: &mut registry,
                             grow_one_at_a_time: false,
                         }
@@ -1007,11 +1007,11 @@ impl PhysicsScene {
                         )?
                     }
                     Kind::Throwable(value) => {
-                        let bodies = &mut self.actors.bodies;
-                        let free = &mut self.free_rigid_movement;
+                        let bodies = &mut self.physics_body_state.actors.bodies;
+                        let free = &mut self.physics_body_state.free_rigid_movement;
                         ComponentFactory {
                             declaration: &declaration,
-                            pool: &mut self.throwables,
+                            pool: &mut self.physics_body_state.throwables,
                             registry: &mut registry,
                             grow_one_at_a_time: false,
                         }
@@ -1095,8 +1095,8 @@ impl PhysicsScene {
                     Kind::Projectile(_) => {
                         let prepared =
                             crate::assets::projectiles::Prepared::from_entity(definition.clone())?;
-                        let bodies = &mut self.actors.bodies;
-                        let free = &mut self.free_rigid_movement;
+                        let bodies = &mut self.physics_body_state.actors.bodies;
+                        let free = &mut self.physics_body_state.free_rigid_movement;
                         ComponentFactory {
                             declaration: &declaration,
                             pool: &mut self.projectiles,
@@ -1165,7 +1165,7 @@ impl PhysicsScene {
                                 });
                         ComponentFactory {
                             declaration: &declaration,
-                            pool: &mut self.animations,
+                            pool: &mut self.physics_body_state.animations,
                             registry: &mut registry,
                             grow_one_at_a_time: false,
                         }
@@ -1297,7 +1297,8 @@ impl PhysicsScene {
             .any(|impact| impact.owner == id)
     }
     pub(in crate::app) fn runtime_admission_idle(&self) -> bool {
-        self.simulation
+        self.physics_body_state
+            .simulation
             .as_ref()
             .is_some_and(|driver| driver.is_idle())
     }
@@ -1343,6 +1344,7 @@ impl PhysicsScene {
             return Ok(true);
         }
         if !self
+            .physics_body_state
             .simulation
             .as_ref()
             .is_some_and(|driver| driver.is_idle())
@@ -1438,7 +1440,7 @@ impl PhysicsScene {
             .retire_entity_frames(index)?;
         self.entity_registry.shared_indices.remove(&id);
         self.breakable_dynamic_snapshots.remove(&index);
-        self.rigid_placements.remove(&index);
+        self.physics_body_state.rigid_placements.remove(&index);
         self.entity_registry.entities[index].retired = true;
         self.entity_registry.entities[index].name = String::new();
         *self.entity_registry.entities[index].verified.get_mut() = u64::MAX;

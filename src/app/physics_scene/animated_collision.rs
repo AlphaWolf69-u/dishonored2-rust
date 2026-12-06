@@ -199,7 +199,7 @@ impl PhysicsScene {
                 }
                 let handle = ComponentFactory {
                     declaration: &declaration,
-                    pool: &mut self.animated_bodies,
+                    pool: &mut self.physics_body_state.animated_bodies,
                     registry,
                     grow_one_at_a_time: false,
                 }
@@ -213,7 +213,9 @@ impl PhysicsScene {
                 self.entity_registry
                     .declarations
                     .insert(handle.packed(), declaration);
-                self.animated_collision.insert(placement, handle);
+                self.physics_body_state
+                    .animated_collision
+                    .insert(placement, handle);
             }
         }
         Ok(())
@@ -224,10 +226,11 @@ impl PhysicsScene {
         placement: usize,
         joints: &[[[f32; 4]; 3]],
     ) -> Result<(), String> {
-        let Some(&handle) = self.animated_collision.get(&placement) else {
+        let Some(&handle) = self.physics_body_state.animated_collision.get(&placement) else {
             return Ok(());
         };
         let component = self
+            .physics_body_state
             .animated_bodies
             .get(handle.slot)
             .ok_or("animated collision owner absent")?;

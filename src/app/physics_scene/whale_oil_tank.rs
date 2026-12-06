@@ -779,7 +779,9 @@ impl PhysicsScene {
                 .front()
                 .copied()
             {
-                let center = if let Some(&placement) = self.rigid_placements.get(&index) {
+                let center = if let Some(&placement) =
+                    self.physics_body_state.rigid_placements.get(&index)
+                {
                     let bounds = world
                         .resource::<super::super::shadow_updates::ModelShadowSources>()
                         .0

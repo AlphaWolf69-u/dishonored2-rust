@@ -37,11 +37,12 @@ impl PhysicsScene {
         use bevy_math::{Mat3, Vec3};
         //The scheduled source prefix owns its callbacks; this does not scan
         //render placements or construct actors for unadmitted declarations.
-        let count = usize::try_from(self.throwables.roster.sorted_start)
+        let count = usize::try_from(self.physics_body_state.throwables.roster.sorted_start)
             .map_err(|_| "negative Throwable update prefix")?;
         for at in 0..count {
-            let slot = self.throwables.roster.indices[at];
+            let slot = self.physics_body_state.throwables.roster.indices[at];
             let component = self
+                .physics_body_state
                 .throwables
                 .get(slot)
                 .ok_or("scheduled Throwable absent")?;
@@ -380,7 +381,8 @@ impl PhysicsScene {
                         == 0
                 };
                 if dynamic {
-                    self.body_commands
+                    self.physics_body_state
+                        .body_commands
                         .enqueue_motion_properties(body, profile, false)?;
                 }
             }
@@ -799,6 +801,7 @@ impl PhysicsScene {
             .reference_actor
             .ok_or("finite projectile actor absent")?;
         let actor = self
+            .physics_body_state
             .actors
             .actors
             .get_mut(handle.slot)
@@ -847,6 +850,7 @@ impl PhysicsScene {
             .reference_actor
         {
             let actor = self
+                .physics_body_state
                 .actors
                 .actors
                 .get_mut(handle.slot)
@@ -950,7 +954,7 @@ impl PhysicsScene {
             let actor = self.entity_registry.entities[child]
                 .components
                 .reference_actor
-                .and_then(|h| self.actors.actors.get(h.slot))
+                .and_then(|h| self.physics_body_state.actors.actors.get(h.slot))
                 .ok_or("bound actor is absent")?;
             if binding.parent == parent
                 && actor.binding.joint == pose.joint
@@ -973,6 +977,7 @@ impl PhysicsScene {
                     .reference_actor
                     .ok_or("bound actor absent")?;
                 let actor = self
+                    .physics_body_state
                     .actors
                     .actors
                     .get_mut(handle.slot)
@@ -990,7 +995,8 @@ impl PhysicsScene {
                     .unwrap();
                 binding.joint = pose.joint;
                 binding.parent_placement = pose.parent_placement;
-                if self.actors.actors[usize::from(handle.slot)].flags & 0x20 != 0 {
+                if self.physics_body_state.actors.actors[usize::from(handle.slot)].flags & 0x20 != 0
+                {
                     self.request_pre_physics_actor(usize::from(handle.slot))?;
                 } else {
                     self.request_post_physics_actor(usize::from(handle.slot), generation)?;
@@ -1019,9 +1025,9 @@ impl PhysicsScene {
             let parent_handle = self.reference_actor(parent, registry)?;
             let ca = child_handle.slot as usize;
             let pa = parent_handle.slot as usize;
-            let cg = self.actors.actors[ca].owner.generation;
-            let pg = self.actors.actors[pa].owner.generation;
-            self.actors.actors[pa]
+            let cg = self.physics_body_state.actors.actors[ca].owner.generation;
+            let pg = self.physics_body_state.actors.actors[pa].owner.generation;
+            self.physics_body_state.actors.actors[pa]
                 .children
                 .try_reserve(1)
                 .map_err(|e| format!("actor child binding: {e}"))?;
@@ -1040,8 +1046,8 @@ impl PhysicsScene {
             //post-physics poses never substitute a position-based area query.
             let area = live.ai_world_index(self.entity_registry.entities[parent].shared)?;
             live.change_ai_world_index(self.entity_registry.entities[child].shared, area, events)?;
-            self.actors.actors[pa].children.push(ca);
-            let actor = &mut self.actors.actors[ca];
+            self.physics_body_state.actors.actors[pa].children.push(ca);
+            let actor = &mut self.physics_body_state.actors.actors[ca];
             actor.parent = Some(pa);
             actor.binding.entity = Some(parent);
             actor.binding.joint = pose.joint;
@@ -1061,7 +1067,9 @@ impl PhysicsScene {
                     initial,
                     parent_frame,
                 );
-            self.actors.propagate_body_flag(pa, true)?;
+            self.physics_body_state
+                .actors
+                .propagate_body_flag(pa, true)?;
             events.post(Event {
                 id: 0x125,
                 target: Some(self.entity_registry.entities[child].shared),
@@ -1070,7 +1078,7 @@ impl PhysicsScene {
             //751c80 chooses752260 for a real alternate-body hierarchy;
             //POST-only admission updates its mesh but never drives the bound
             //keyframed body through7545a0's desired-velocity calculation.
-            if self.actors.actors[ca].flags & 0x20 != 0 {
+            if self.physics_body_state.actors.actors[ca].flags & 0x20 != 0 {
                 self.request_pre_physics_actor(ca)?;
             } else {
                 self.request_post_physics_actor(ca, cg)?;
@@ -1206,12 +1214,15 @@ impl PhysicsScene {
                 let movement = component.movement_body()?;
                 self.entity_flags_d4[index] = entity_flags;
                 let actor = self
+                    .physics_body_state
                     .actors
                     .bodies
                     .get(movement)
                     .and_then(|body| body.actor)
                     .ok_or("changed graph rigid body has no reference actor")?;
-                let generation = self.actors.actors[actor].owner.generation;
+                let generation = self.physics_body_state.actors.actors[actor]
+                    .owner
+                    .generation;
                 self.request_post_physics_actor(actor, generation)?;
             }
             Ok(())
@@ -1762,7 +1773,8 @@ impl PhysicsScene {
                     .components
                     .reference_actor
                 {
-                    self.actors.actors[actor.slot as usize].set_transform(frame, false);
+                    self.physics_body_state.actors.actors[actor.slot as usize]
+                        .set_transform(frame, false);
                 }
                 self.rigid_component_mut(handle)?
                     .throwable_mut()?

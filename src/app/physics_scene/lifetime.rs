@@ -37,6 +37,7 @@ fn reclaim_reference_actor(
 ) -> Result<(), String> {
     registry.ensure_no_update_references(handle)?;
     let actor = scene
+        .physics_body_state
         .actors
         .actors
         .get(handle.slot)
@@ -52,6 +53,7 @@ fn reclaim_reference_actor(
     }
     let body = actor.default_body;
     let embedded = scene
+        .physics_body_state
         .actors
         .bodies
         .get(body)
@@ -59,8 +61,9 @@ fn reclaim_reference_actor(
     if embedded
         .actor
         .is_some_and(|index| index != usize::from(handle.slot))
-        || scene.free_rigid_movement.contains(&body)
+        || scene.physics_body_state.free_rigid_movement.contains(&body)
         || scene
+            .physics_body_state
             .actors
             .actors
             .iter()
@@ -68,6 +71,7 @@ fn reclaim_reference_actor(
             .count()
             != 1
         || scene
+            .physics_body_state
             .actors
             .actors
             .iter()
@@ -76,13 +80,18 @@ fn reclaim_reference_actor(
         return Err("reference actor embedded body still has another owner".into());
     }
     scene
+        .physics_body_state
         .free_rigid_movement
         .try_reserve(1)
         .map_err(|error| format!("reference actor embedded body retirement: {error}"))?;
-    scene.actors.actors.release(handle.slot)?;
-    scene.actors.bodies[body].actor = None;
-    scene.actors.bodies[body].body_id = 0x00ff_ffff;
-    scene.free_rigid_movement.push(body);
+    scene
+        .physics_body_state
+        .actors
+        .actors
+        .release(handle.slot)?;
+    scene.physics_body_state.actors.bodies[body].actor = None;
+    scene.physics_body_state.actors.bodies[body].body_id = 0x00ff_ffff;
+    scene.physics_body_state.free_rigid_movement.push(body);
     Ok(())
 }
 
@@ -204,6 +213,7 @@ pub(in crate::app) fn prepare_entity_removal(
     state: &mut Retirement,
 ) -> Result<bool, String> {
     if !scene
+        .physics_body_state
         .simulation
         .as_ref()
         .is_some_and(|driver| driver.is_idle())
@@ -245,6 +255,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
     };
     if scene.component_lifecycle.retirement.is_some()
         || !scene
+            .physics_body_state
             .simulation
             .as_ref()
             .is_some_and(|driver| driver.is_idle())
@@ -286,6 +297,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
     let result = (|| {
         // Another actual accepted source batch owns these callbacks.
         if !scene
+            .physics_body_state
             .simulation
             .as_ref()
             .is_some_and(|driver| driver.is_idle())
@@ -387,6 +399,7 @@ pub(super) fn poll_owned(
         return Ok(true);
     }
     if !scene
+        .physics_body_state
         .simulation
         .as_ref()
         .is_some_and(|driver| driver.is_idle())
@@ -581,6 +594,7 @@ pub(super) fn poll_owned(
             registry.ensure_no_update_references(handle)?;
             let actor = host
                 .scene
+                .physics_body_state
                 .actors
                 .actors
                 .get(handle.slot)
@@ -641,6 +655,7 @@ pub(super) fn poll_entity_components(
         return Ok(true);
     }
     if !scene
+        .physics_body_state
         .simulation
         .as_ref()
         .is_some_and(|driver| driver.is_idle())
@@ -715,6 +730,7 @@ pub(super) fn poll_entity_components(
             registry.ensure_no_update_references(handle)?;
             let actor = host
                 .scene
+                .physics_body_state
                 .actors
                 .actors
                 .get(handle.slot)
@@ -841,6 +857,7 @@ pub(in crate::app) fn finish_requested_entity(
             .ok_or("entity release registry borrowed")?
             .ensure_no_update_references(handle)?;
         let actor = scene
+            .physics_body_state
             .actors
             .actors
             .get(handle.slot)
@@ -938,6 +955,7 @@ impl Host<'_> {
                 .movement_body;
             let body = self
                 .scene
+                .physics_body_state
                 .actors
                 .bodies
                 .get(movement)
@@ -950,9 +968,9 @@ impl Host<'_> {
             || (include_world && handle.class_id == self.scene.entity_registry.classes[14])
         {
             let pool = if handle.class_id == self.scene.entity_registry.classes[14] {
-                &self.scene.level_bodies
+                &self.scene.physics_body_state.level_bodies
             } else {
-                &self.scene.animated_bodies
+                &self.scene.physics_body_state.animated_bodies
             };
             bodies.extend_from_slice(
                 &pool
@@ -2006,6 +2024,7 @@ impl ComponentReleaseWorld for Host<'_> {
             )
         } else if handle.class_id == scene.entity_registry.classes[3] {
             let actor = scene
+                .physics_body_state
                 .actors
                 .actors
                 .get_mut(handle.slot)
@@ -2120,9 +2139,9 @@ impl ComponentReleaseWorld for Host<'_> {
             || handle.class_id == scene.entity_registry.classes[62]
         {
             let pool = if handle.class_id == scene.entity_registry.classes[14] {
-                &mut scene.level_bodies
+                &mut scene.physics_body_state.level_bodies
             } else {
-                &mut scene.animated_bodies
+                &mut scene.physics_body_state.animated_bodies
             };
             let component = pool
                 .get_mut(handle.slot)
@@ -2135,6 +2154,7 @@ impl ComponentReleaseWorld for Host<'_> {
             entity.components.release(
                 handle,
                 scene
+                    .physics_body_state
                     .animations
                     .get_mut(handle.slot)
                     .ok_or("AnimBase shutdown payload absent")?,
@@ -2386,6 +2406,7 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.winds.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[3] {
             let actor = scene
+                .physics_body_state
                 .actors
                 .actors
                 .get(handle.slot)
@@ -2418,13 +2439,14 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.audios.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[59] {
             let component = scene
+                .physics_body_state
                 .constraints
                 .get(handle.slot)
                 .ok_or("constraint release payload absent")?;
             if component.joint.is_some() || component.retiring_joint.is_some() {
                 return Err("constraint pool release precedes real Removed acknowledgement".into());
             }
-            scene.constraints.release(handle.slot)?;
+            scene.physics_body_state.constraints.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[58] {
             scene.static_usables.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[5] {
@@ -2444,6 +2466,7 @@ impl ComponentReleaseWorld for Host<'_> {
             }
             let movement = component.movement_body()?;
             if scene
+                .physics_body_state
                 .actors
                 .bodies
                 .get(movement)
@@ -2451,6 +2474,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .actor
                 .is_some()
                 || scene
+                    .physics_body_state
                     .actors
                     .actors
                     .iter()
@@ -2459,11 +2483,12 @@ impl ComponentReleaseWorld for Host<'_> {
                 return Err("rigid movement interface still referenced".into());
             }
             scene
+                .physics_body_state
                 .free_rigid_movement
                 .try_reserve(1)
                 .map_err(|error| format!("rigid free slot: {error}"))?;
-            scene.actors.bodies[movement].body_id = 0x00ff_ffff;
-            scene.free_rigid_movement.push(movement);
+            scene.physics_body_state.actors.bodies[movement].body_id = 0x00ff_ffff;
+            scene.physics_body_state.free_rigid_movement.push(movement);
             scene
                 .rigid_pool_mut(handle.class_id)?
                 .release(handle.slot)?;
@@ -2488,11 +2513,14 @@ impl ComponentReleaseWorld for Host<'_> {
             scene.release_projectile_interface(handle)?;
             scene.projectiles.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[14] {
-            scene.level_bodies.release(handle.slot)?;
+            scene.physics_body_state.level_bodies.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[62] {
-            scene.animated_bodies.release(handle.slot)?;
+            scene
+                .physics_body_state
+                .animated_bodies
+                .release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[15] {
-            scene.animations.release(handle.slot)?;
+            scene.physics_body_state.animations.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[16] {
             scene.persistent_world.health_doors.release(handle.slot)?;
         } else if handle.class_id == scene.entity_registry.classes[17] {

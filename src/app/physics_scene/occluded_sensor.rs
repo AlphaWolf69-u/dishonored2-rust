@@ -325,6 +325,7 @@ impl sensor::Host for Host<'_> {
         if let Some(handle) = owner.components.reference_actor {
             let actor = self
                 .scene
+                .physics_body_state
                 .actors
                 .actors
                 .get(handle.slot)

@@ -964,6 +964,7 @@ impl PhysicsScene {
             .reference_actor
         {
             let actor = self
+                .physics_body_state
                 .actors
                 .actors
                 .get_mut(handle.slot)
@@ -1066,6 +1067,7 @@ impl PhysicsScene {
             .reference_actor
             .ok_or("Breakable bound reference actor absent")?;
         let actor = self
+            .physics_body_state
             .actors
             .actors
             .get(handle.slot)
@@ -1238,12 +1240,15 @@ impl PhysicsScene {
                     callback: 1,
                 };
             if enabled {
-                self.body_activation_events
+                self.physics_body_state
+                    .body_activation_events
                     .subscribe_instigator(body, subscriber)?;
                 self.rigid_component_mut(handle)?.instigator_notification =
                     Some((body, generation));
             } else {
-                self.body_activation_events.unsubscribe(body, subscriber)?;
+                self.physics_body_state
+                    .body_activation_events
+                    .unsubscribe(body, subscriber)?;
                 self.rigid_component_mut(handle)?.instigator_notification = None;
             }
             //727950/7137e0 traverse actual constraint neighbors. The host

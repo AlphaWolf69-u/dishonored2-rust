@@ -161,6 +161,7 @@ pub(in crate::app) fn update(world: &mut bevy::prelude::World) -> Result<(), Str
                     .reference_actor
                 {
                     let actor = scene
+                        .physics_body_state
                         .actors
                         .actors
                         .get(handle.slot)

@@ -1034,10 +1034,16 @@ impl PhysicsScene {
         let mut host = Host {
             world: &guard.storage,
             pools: [
-                (self.entity_registry.classes[8], &mut self.rigid_bodies),
-                (self.entity_registry.classes[12], &mut self.throwables),
+                (
+                    self.entity_registry.classes[8],
+                    &mut self.physics_body_state.rigid_bodies,
+                ),
+                (
+                    self.entity_registry.classes[12],
+                    &mut self.physics_body_state.throwables,
+                ),
             ],
-            commands: &self.body_commands,
+            commands: &self.physics_body_state.body_commands,
         };
         publish_velocities(&mut host, body, linear, angular, true)
     }
@@ -1061,6 +1067,7 @@ impl PhysicsScene {
             .reference_actor
             .ok_or("carry motion reference actor absent")?;
         let actor = self
+            .physics_body_state
             .actors
             .actors
             .get(handle.slot)
@@ -1072,7 +1079,7 @@ impl PhysicsScene {
         //7527e0 ignore its returnedFFFFFFFF and still schedule the actor;
         //do not turn ordinary native refusal into a failed physics frame.
         let actor_index = usize::from(handle.slot);
-        for (list, velocity) in self.actors.actors[actor_index]
+        for (list, velocity) in self.physics_body_state.actors.actors[actor_index]
             .requests
             .iter_mut()
             .zip([linear, angular])
@@ -1090,10 +1097,10 @@ impl PhysicsScene {
     }
 
     pub(super) fn request_pre_physics_actor(&mut self, actor_index: usize) -> Result<bool, String> {
-        let task = &self.pre_updates;
-        self.actors.request_phase_update(
+        let task = &self.physics_body_state.pre_updates;
+        self.physics_body_state.actors.request_phase_update(
             actor_index,
-            self.pre_frame,
+            self.physics_body_state.pre_frame,
             ActorUpdatePhase::PrePhysics,
             |actors, actor| {
                 task.updates.enqueue(ObjectReference::capture(Some((
@@ -1111,16 +1118,17 @@ impl PhysicsScene {
         live: &LiveEntities,
         joint_frames: Option<&super::super::joint_frames::JointFrames>,
     ) -> Result<(), String> {
-        if !self.rigid_pre_started {
-            self.pre_updates.frame = self.pre_frame;
-            self.pre_updates.stamp = self.pre_frame.wrapping_add(1);
-            self.pre_frame = self.pre_frame.wrapping_add(2);
-            if !self.pre_updates.queue_is_empty() {
-                self.pre_updates.publish_sentinels(1);
+        if !self.physics_body_state.rigid_pre_started {
+            self.physics_body_state.pre_updates.frame = self.physics_body_state.pre_frame;
+            self.physics_body_state.pre_updates.stamp =
+                self.physics_body_state.pre_frame.wrapping_add(1);
+            self.physics_body_state.pre_frame = self.physics_body_state.pre_frame.wrapping_add(2);
+            if !self.physics_body_state.pre_updates.queue_is_empty() {
+                self.physics_body_state.pre_updates.publish_sentinels(1);
             }
-            self.rigid_pre_started = true;
+            self.physics_body_state.rigid_pre_started = true;
         }
-        let queued = !self.pre_updates.queue_is_empty();
+        let queued = !self.physics_body_state.pre_updates.queue_is_empty();
         let world = self
             .physics_queries
             .world
@@ -1131,30 +1139,36 @@ impl PhysicsScene {
             live,
             world: &world.storage,
             rigid: [
-                (self.entity_registry.classes[8], &mut self.rigid_bodies),
-                (self.entity_registry.classes[12], &mut self.throwables),
+                (
+                    self.entity_registry.classes[8],
+                    &mut self.physics_body_state.rigid_bodies,
+                ),
+                (
+                    self.entity_registry.classes[12],
+                    &mut self.physics_body_state.throwables,
+                ),
             ],
             projectiles: (self.entity_registry.classes[13], &self.projectiles),
             triggers: (self.entity_registry.classes[0], &self.triggers),
-            placements: &self.rigid_placements,
-            initial: &self.initial_rigid_frames,
+            placements: &self.physics_body_state.rigid_placements,
+            initial: &self.physics_body_state.initial_rigid_frames,
             poses: None,
             clock,
-            post: &self.post_updates,
-            post_frame: self.post_frame,
+            post: &self.physics_body_state.post_updates,
+            post_frame: self.physics_body_state.post_frame,
             indices: &self.entity_registry.shared_indices,
             hierarchy: &self.persistent_world.document_hierarchy,
             joint_frames,
-            pre: &self.pre_updates,
-            pre_frame: self.pre_frame,
-            commands: &self.body_commands,
+            pre: &self.physics_body_state.pre_updates,
+            pre_frame: self.physics_body_state.pre_frame,
+            commands: &self.physics_body_state.body_commands,
             motion_notifications: Vec::new(),
         };
         if queued {
-            self.actors.consume_pre_updates_reuse(
-                &self.pre_updates,
+            self.physics_body_state.actors.consume_pre_updates_reuse(
+                &self.physics_body_state.pre_updates,
                 &mut host,
-                &mut self.pre_path,
+                &mut self.physics_body_state.pre_path,
             )?;
         }
         //80b9e0 is phase5 work of the scheduled prefix, not an all-entity scan.
@@ -1172,15 +1186,16 @@ impl PhysicsScene {
                 }
                 let movement = component.movement_body()?;
                 let actor = self
+                    .physics_body_state
                     .actors
                     .bodies
                     .get(movement)
                     .and_then(|body| body.actor)
                     .ok_or("scheduled rigid actor absent")?;
-                host.publish_component_motion(&self.actors, actor, family, slot)
+                host.publish_component_motion(&self.physics_body_state.actors, actor, family, slot)
                     .map_err(|error| {
                         host.context_error(
-                            &self.actors,
+                            &self.physics_body_state.actors,
                             actor,
                             &format!(
                                 "phase5 scheduled rigid class={} slot={slot}",
@@ -1207,7 +1222,7 @@ impl PhysicsScene {
             self.set_rigid_instigator_notification(live, handle, true)?;
             self.rigid_component_mut(handle)?.clear_motion_request();
         }
-        self.rigid_pre_started = false;
+        self.physics_body_state.rigid_pre_started = false;
         Ok(())
     }
 
@@ -1217,6 +1232,7 @@ impl PhysicsScene {
         generation: u32,
     ) -> Result<bool, String> {
         let value = self
+            .physics_body_state
             .actors
             .actors
             .get_at(actor)
@@ -1224,10 +1240,10 @@ impl PhysicsScene {
         if value.owner.generation != generation {
             return Err("queued rigid actor generation is stale".into());
         }
-        let task = &self.post_updates;
-        self.actors.request_phase_update(
+        let task = &self.physics_body_state.post_updates;
+        self.physics_body_state.actors.request_phase_update(
             actor,
-            self.post_frame,
+            self.physics_body_state.post_frame,
             ActorUpdatePhase::PostPhysics,
             |actors, actor| {
                 let generation = actors.actors[actor].owner.generation;
@@ -1257,33 +1273,39 @@ impl PhysicsScene {
             live,
             world: &world.storage,
             rigid: [
-                (self.entity_registry.classes[8], &mut self.rigid_bodies),
-                (self.entity_registry.classes[12], &mut self.throwables),
+                (
+                    self.entity_registry.classes[8],
+                    &mut self.physics_body_state.rigid_bodies,
+                ),
+                (
+                    self.entity_registry.classes[12],
+                    &mut self.physics_body_state.throwables,
+                ),
             ],
             projectiles: (self.entity_registry.classes[13], &self.projectiles),
             triggers: (self.entity_registry.classes[0], &self.triggers),
-            placements: &self.rigid_placements,
-            initial: &self.initial_rigid_frames,
+            placements: &self.physics_body_state.rigid_placements,
+            initial: &self.physics_body_state.initial_rigid_frames,
             poses: None,
             clock,
-            post: &self.post_updates,
-            post_frame: self.post_frame,
+            post: &self.physics_body_state.post_updates,
+            post_frame: self.physics_body_state.post_frame,
             indices: &self.entity_registry.shared_indices,
             hierarchy: &self.persistent_world.document_hierarchy,
             joint_frames,
-            pre: &self.pre_updates,
-            pre_frame: self.pre_frame,
-            commands: &self.body_commands,
+            pre: &self.physics_body_state.pre_updates,
+            pre_frame: self.physics_body_state.pre_frame,
+            commands: &self.physics_body_state.body_commands,
             motion_notifications: Vec::new(),
         };
         // The accepted frame owns this cursor: a fallible queue admission
         // cannot replay acknowledged components or lose the failed component.
-        while self.rigid_post_publication_cursor[0] < host.rigid.len() {
-            let family = self.rigid_post_publication_cursor[0];
+        while self.physics_body_state.rigid_post_publication_cursor[0] < host.rigid.len() {
+            let family = self.physics_body_state.rigid_post_publication_cursor[0];
             let count = usize::try_from(host.rigid[family].1.roster.sorted_start)
                 .map_err(|_| "negative rigid post update prefix")?;
-            while self.rigid_post_publication_cursor[1] < count {
-                let at = self.rigid_post_publication_cursor[1];
+            while self.physics_body_state.rigid_post_publication_cursor[1] < count {
+                let at = self.physics_body_state.rigid_post_publication_cursor[1];
                 let slot = host.rigid[family].1.roster.indices[at];
                 let component = host.rigid[family]
                     .1
@@ -1292,30 +1314,36 @@ impl PhysicsScene {
                 if component.owner.flags & 0xf == 0xa {
                     let movement = component.movement_body()?;
                     let actor = self
+                        .physics_body_state
                         .actors
                         .bodies
                         .get(movement)
                         .and_then(|body| body.actor)
                         .ok_or("scheduled rigid post actor absent")?;
-                    host.publish_component_body_frame(&mut self.actors, actor, family, slot)
-                        .map_err(|error| {
-                            host.context_error(
-                                &self.actors,
-                                actor,
-                                &format!(
-                                    "phase6 scheduled rigid class={} slot={slot}",
-                                    host.rigid[family].0
-                                ),
-                                error,
-                            )
-                        })?;
+                    host.publish_component_body_frame(
+                        &mut self.physics_body_state.actors,
+                        actor,
+                        family,
+                        slot,
+                    )
+                    .map_err(|error| {
+                        host.context_error(
+                            &self.physics_body_state.actors,
+                            actor,
+                            &format!(
+                                "phase6 scheduled rigid class={} slot={slot}",
+                                host.rigid[family].0
+                            ),
+                            error,
+                        )
+                    })?;
                 }
-                self.rigid_post_publication_cursor[1] += 1;
+                self.physics_body_state.rigid_post_publication_cursor[1] += 1;
             }
-            self.rigid_post_publication_cursor[0] += 1;
-            self.rigid_post_publication_cursor[1] = 0;
+            self.physics_body_state.rigid_post_publication_cursor[0] += 1;
+            self.physics_body_state.rigid_post_publication_cursor[1] = 0;
         }
-        self.rigid_post_publication_cursor = [0; 2];
+        self.physics_body_state.rigid_post_publication_cursor = [0; 2];
         drop(host);
         Ok(())
     }
@@ -1329,20 +1357,21 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         // 8af6a0: one actual host worker, snapshot enqueue frame then advance
         // by two before it can enqueue further post requests during traversal.
-        if !self.rigid_post_started {
+        if !self.physics_body_state.rigid_post_started {
             self.publish_scheduled_rigid_frames(clock, live, joint_frames)?;
-            self.post_updates.frame = self.post_frame;
-            self.post_updates.stamp = self.post_frame.wrapping_add(1);
-            self.post_frame = self.post_frame.wrapping_add(2);
-            if !self.post_updates.queue_is_empty() {
-                self.post_updates.publish_sentinels(1);
+            self.physics_body_state.post_updates.frame = self.physics_body_state.post_frame;
+            self.physics_body_state.post_updates.stamp =
+                self.physics_body_state.post_frame.wrapping_add(1);
+            self.physics_body_state.post_frame = self.physics_body_state.post_frame.wrapping_add(2);
+            if !self.physics_body_state.post_updates.queue_is_empty() {
+                self.physics_body_state.post_updates.publish_sentinels(1);
             }
-            self.rigid_post_started = true;
+            self.physics_body_state.rigid_post_started = true;
         }
         // Host: an empty single-worker batch has no work or sentinel to drain.
         // Preserve its phase stamps without taking another physics-world lock.
-        if self.post_updates.queue_is_empty() {
-            self.rigid_post_started = false;
+        if self.physics_body_state.post_updates.queue_is_empty() {
+            self.physics_body_state.rigid_post_started = false;
             return Ok(());
         }
         let world = self
@@ -1355,32 +1384,38 @@ impl PhysicsScene {
             live,
             world: &world.storage,
             rigid: [
-                (self.entity_registry.classes[8], &mut self.rigid_bodies),
-                (self.entity_registry.classes[12], &mut self.throwables),
+                (
+                    self.entity_registry.classes[8],
+                    &mut self.physics_body_state.rigid_bodies,
+                ),
+                (
+                    self.entity_registry.classes[12],
+                    &mut self.physics_body_state.throwables,
+                ),
             ],
             projectiles: (self.entity_registry.classes[13], &self.projectiles),
             triggers: (self.entity_registry.classes[0], &self.triggers),
-            placements: &self.rigid_placements,
-            initial: &self.initial_rigid_frames,
+            placements: &self.physics_body_state.rigid_placements,
+            initial: &self.physics_body_state.initial_rigid_frames,
             poses: Some(poses),
             clock,
-            post: &self.post_updates,
-            post_frame: self.post_frame,
+            post: &self.physics_body_state.post_updates,
+            post_frame: self.physics_body_state.post_frame,
             indices: &self.entity_registry.shared_indices,
             hierarchy: &self.persistent_world.document_hierarchy,
             joint_frames,
-            pre: &self.pre_updates,
-            pre_frame: self.pre_frame,
-            commands: &self.body_commands,
+            pre: &self.physics_body_state.pre_updates,
+            pre_frame: self.physics_body_state.pre_frame,
+            commands: &self.physics_body_state.body_commands,
             motion_notifications: Vec::new(),
         };
-        self.actors.consume_post_updates_reuse(
-            &self.post_updates,
+        self.physics_body_state.actors.consume_post_updates_reuse(
+            &self.physics_body_state.post_updates,
             &mut host,
-            &mut self.rigid_post_path,
+            &mut self.physics_body_state.rigid_post_path,
         )?;
         drop(host);
-        self.rigid_post_started = false;
+        self.physics_body_state.rigid_post_started = false;
         Ok(())
     }
 }

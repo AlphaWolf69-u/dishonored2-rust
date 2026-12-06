@@ -7,9 +7,9 @@ macro_rules! rigid_pool {
     ($scene:expr, $class:expr) => {{
         let class = $class;
         if class == ($scene).entity_registry.classes[8] {
-            Ok::<_, String>(&($scene).rigid_bodies)
+            Ok::<_, String>(&($scene).physics_body_state.rigid_bodies)
         } else if class == ($scene).entity_registry.classes[12] {
-            Ok::<_, String>(&($scene).throwables)
+            Ok::<_, String>(&($scene).physics_body_state.throwables)
         } else {
             Err(format!(
                 "component class {class} has no admitted rigid payload pool"
@@ -21,9 +21,9 @@ macro_rules! rigid_pool_mut {
     ($scene:expr, $class:expr) => {{
         let class = $class;
         if class == ($scene).entity_registry.classes[8] {
-            Ok::<_, String>(&mut ($scene).rigid_bodies)
+            Ok::<_, String>(&mut ($scene).physics_body_state.rigid_bodies)
         } else if class == ($scene).entity_registry.classes[12] {
-            Ok::<_, String>(&mut ($scene).throwables)
+            Ok::<_, String>(&mut ($scene).physics_body_state.throwables)
         } else {
             Err(format!(
                 "component class {class} has no admitted rigid payload pool"

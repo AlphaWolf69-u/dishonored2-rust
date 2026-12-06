@@ -45,6 +45,8 @@ mod component_lifecycle;
 use component_lifecycle::ComponentLifecycle;
 mod persistent_world;
 use persistent_world::PersistentWorldState;
+mod physics_body_state;
+use physics_body_state::PhysicsBodyState;
 #[macro_use]
 mod rigid_family;
 mod ai_cue_components;
@@ -148,19 +150,6 @@ pub(super) struct PhysicsScene {
     /// Source component presence for the AITampering lookup in 876ff0.
     /// One compact lane per actual header; None is never assumed absent.
     removal_tampering: Vec<Option<bool>>,
-    post_updates: crate::gameplay::physics_world::update_queue::ObjectUpdateTask<usize>,
-    post_frame: i32,
-    pre_updates: crate::gameplay::physics_world::update_queue::ObjectUpdateTask<usize>,
-    pre_frame: i32,
-    rigid_pre_started: bool,
-    rigid_post_started: bool,
-    rigid_post_publication_cursor: [usize; 2],
-    simulation: Option<simulation::PhysicsFrameDriver>,
-    pre_path: Vec<usize>,
-    body_commands: crate::gameplay::physics_world::commands::PhysicsCommands,
-    rigid_post_path: Vec<usize>,
-    body_activation_events:
-        crate::gameplay::physics_world::body_activation_events::BodyActivationEvents,
     grapple_dependency_ranges: [Option<[i32; 2]>; 5],
     entity_registry: EntityRegistry,
     triggers: ComponentPool<TriggerComponent>,
@@ -170,9 +159,6 @@ pub(super) struct PhysicsScene {
     audios: ComponentPool<crate::gameplay::sound::component::AudioComponent>,
     usables: ComponentPool<UsableComponent>,
     static_usables: ComponentPool<UsableComponent>,
-    constraints: ComponentPool<crate::gameplay::constraint::Component>,
-    constraints_pending_enable: bool,
-    static_usable_updates_pending: bool,
     usable_uses: std::collections::VecDeque<usable_static::AcceptedUse>,
     pickables: ComponentPool<crate::gameplay::pickable_component::PickableComponent>,
     charm_pickables: ComponentPool<crate::gameplay::pickable_component::PickableComponent>,
@@ -180,9 +166,7 @@ pub(super) struct PhysicsScene {
     pickable_class_range: [i32; 2],
     readable_components: HashMap<String, crate::gameplay::pickable_component::CheckedComponent>,
     loots: ComponentPool<crate::gameplay::loot_component::LootComponent>,
-    rigid_bodies: ComponentPool<super::rigid_body::RigidBodyComponent>,
     // Concrete subtype factories retain their own handles and generations.
-    throwables: ComponentPool<super::rigid_body::RigidBodyComponent>,
     pub(in crate::app) throw_observation: Option<throwable::ThrowObservation>,
     /// Dynamic breakable poses captured immediately before the owner rigid
     /// body is stopped.  StopRigid removes the canonical body before the
@@ -201,20 +185,10 @@ pub(super) struct PhysicsScene {
     grenade_actions: std::collections::VecDeque<grenades::Action>,
     grenades_prepared: bool,
     projectiles: ComponentPool<super::projectiles::Component>,
-    level_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
-    animated_bodies: ComponentPool<level_bodies::PhysicsWorldComponent>,
-    animated_collision: HashMap<usize, ComponentHandle>,
     pub(super) damage_feedback: [Option<super::hud_movie::DamageHit>; 10],
     pub(super) flash_feedback: bool,
-    animations: ComponentPool<runtime_animation::AnimBaseComponent>,
-    animation_audio_pending: bool,
-    free_rigid_movement: Vec<usize>,
-    rigid_wind_bodies: Vec<(ComponentHandle, u32)>,
-    rigid_placements: HashMap<usize, usize>,
-    initial_rigid_frames: HashMap<usize, crate::gameplay::reference_frame::ReferenceFrame>,
     audio_bindings: Vec<entities::audio::AudioBinding>,
     audio_handles: Vec<ComponentHandle>,
-    actors: PhysicsActorLinks,
     component_lifecycle: ComponentLifecycle,
     trigger_material: u16,
     trigger_range: [i32; 2],
@@ -224,6 +198,7 @@ pub(super) struct PhysicsScene {
     ai_crew: AiCrewState,
     water: WaterState,
     persistent_world: PersistentWorldState,
+    physics_body_state: PhysicsBodyState,
 }
 
 impl PhysicsScene {
@@ -302,6 +277,7 @@ impl PhysicsScene {
         }
         if let Some(handle) = entity.components.reference_actor {
             let actor = self
+                .physics_body_state
                 .actors
                 .actors
                 .get(handle.slot)
@@ -671,17 +647,38 @@ impl PhysicsScene {
             contact_unbent_duration: entities::physics::world_contact_unbent_duration(document)?,
             entity_flags_d4: Vec::new(),
             removal_tampering: Vec::new(),
-            post_updates: Default::default(),
-            post_frame: 0,
-            pre_updates: Default::default(),
-            pre_frame: 0,
-            rigid_pre_started: false,
-            rigid_post_started: false,
-            rigid_post_publication_cursor: [0; 2],
-            simulation: Some(simulation::PhysicsFrameDriver::new()),
-            pre_path: Vec::new(),
-            body_commands: crate::gameplay::physics_world::commands::PhysicsCommands::new()?,
-            body_activation_events: Default::default(),
+            physics_body_state: PhysicsBodyState {
+                post_updates: Default::default(),
+                post_frame: 0,
+                pre_updates: Default::default(),
+                pre_frame: 0,
+                rigid_pre_started: false,
+                rigid_post_started: false,
+                rigid_post_publication_cursor: [0; 2],
+                simulation: Some(simulation::PhysicsFrameDriver::new()),
+                pre_path: Vec::new(),
+                body_commands: crate::gameplay::physics_world::commands::PhysicsCommands::new()?,
+                body_activation_events: Default::default(),
+                constraints: types.create_pool(factories[59], &cvars.cvars)?,
+                constraints_pending_enable: false,
+                static_usable_updates_pending: false,
+                rigid_bodies: types.create_pool(factories[8], &cvars.cvars)?,
+                throwables: types.create_pool(factories[12], &cvars.cvars)?,
+                level_bodies: types.create_pool(factories[14], &cvars.cvars)?,
+                animated_bodies: types.create_pool(factories[62], &cvars.cvars)?,
+                animated_collision: HashMap::new(),
+                animations: types.create_pool(factories[15], &cvars.cvars)?,
+                animation_audio_pending: false,
+                free_rigid_movement: Vec::new(),
+                rigid_wind_bodies: Vec::new(),
+                rigid_post_path: Vec::new(),
+                rigid_placements: HashMap::new(),
+                initial_rigid_frames: HashMap::new(),
+                actors: PhysicsActorLinks {
+                    actors: types.create_pool(factories[3], &cvars.cvars)?,
+                    bodies: Vec::new(),
+                },
+            },
             physics_queries: PhysicsQueries {
                 world: Arc::new(RwLock::new(LevelPointQueries::new(world, geometry))),
                 queries: CollisionQueries::default(),
@@ -702,9 +699,6 @@ impl PhysicsScene {
             audios: types.create_pool(factories[4], &cvars.cvars)?,
             usables: types.create_pool(factories[5], &cvars.cvars)?,
             static_usables: types.create_pool(factories[58], &cvars.cvars)?,
-            constraints: types.create_pool(factories[59], &cvars.cvars)?,
-            constraints_pending_enable: false,
-            static_usable_updates_pending: false,
             usable_uses: Default::default(),
             pickables: types.create_pool(factories[6], &cvars.cvars)?,
             charm_pickables: types.create_pool(factories[61], &cvars.cvars)?,
@@ -712,7 +706,6 @@ impl PhysicsScene {
             pickable_class_range,
             readable_components: HashMap::new(),
             loots: types.create_pool(factories[7], &cvars.cvars)?,
-            rigid_bodies: types.create_pool(factories[8], &cvars.cvars)?,
             persistent_world: PersistentWorldState {
                 breakables: types.create_pool(factories[11], &cvars.cvars)?,
                 pending_breakable_journals: Default::default(),
@@ -790,26 +783,11 @@ impl PhysicsScene {
             grenade_resources: Default::default(),
             grenade_actions: Default::default(),
             grenades_prepared: false,
-            throwables: types.create_pool(factories[12], &cvars.cvars)?,
             projectiles: types.create_pool(factories[13], &cvars.cvars)?,
-            level_bodies: types.create_pool(factories[14], &cvars.cvars)?,
-            animated_bodies: types.create_pool(factories[62], &cvars.cvars)?,
-            animated_collision: HashMap::new(),
             damage_feedback: [None; 10],
             flash_feedback: false,
-            animations: types.create_pool(factories[15], &cvars.cvars)?,
-            animation_audio_pending: false,
-            free_rigid_movement: Vec::new(),
-            rigid_wind_bodies: Vec::new(),
-            rigid_post_path: Vec::new(),
-            rigid_placements: HashMap::new(),
-            initial_rigid_frames: HashMap::new(),
             audio_bindings,
             audio_handles: Vec::new(),
-            actors: PhysicsActorLinks {
-                actors: types.create_pool(factories[3], &cvars.cvars)?,
-                bodies: Vec::new(),
-            },
             grapple_dependency_ranges,
             entity_registry: EntityRegistry {
                 types,
@@ -989,7 +967,7 @@ impl PhysicsScene {
                 .create(
                     &mut entity.components,
                     declaration.scheduling.starts_on_spawn(),
-                    |_, _, _| TriggerComponent::new(&mut scene.actors.bodies),
+                    |_, _, _| TriggerComponent::new(&mut scene.physics_body_state.actors.bodies),
                     |_, _, _| Ok(()),
                 )?
                 .ok_or("trigger component creation disabled during level load")?;
@@ -1511,11 +1489,11 @@ impl PhysicsScene {
             entity,
             DeclarationScheduling::reference_frame(0),
         )?;
-        let bodies = &mut self.actors.bodies;
-        let free = &mut self.free_rigid_movement;
+        let bodies = &mut self.physics_body_state.actors.bodies;
+        let free = &mut self.physics_body_state.free_rigid_movement;
         let handle = ComponentFactory {
             declaration: &declaration,
-            pool: &mut self.actors.actors,
+            pool: &mut self.physics_body_state.actors.actors,
             registry,
             grow_one_at_a_time: false,
         }
@@ -1578,11 +1556,18 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[2] {
             self.winds.get(handle.slot)
         } else if handle.class_id == self.entity_registry.classes[3] {
-            self.actors.actors.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .actors
+                .actors
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[4] {
             self.audios.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[59] {
-            self.constraints.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .constraints
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[58] {
             self.static_usables.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[5] {
@@ -1592,7 +1577,10 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[7] {
             self.loots.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[8] {
-            self.rigid_bodies.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .rigid_bodies
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[9] {
             self.ai_crew.factions.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[10] {
@@ -1606,15 +1594,27 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .get(handle.slot)
                 .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[12] {
-            self.throwables.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .throwables
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[13] {
             self.projectiles.get(handle.slot).map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[14] {
-            self.level_bodies.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .level_bodies
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[62] {
-            self.animated_bodies.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .animated_bodies
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[15] {
-            self.animations.get(handle.slot).map(|v| &v.owner)
+            self.physics_body_state
+                .animations
+                .get(handle.slot)
+                .map(|v| &v.owner)
         } else if handle.class_id == self.entity_registry.classes[16] {
             self.persistent_world
                 .health_doors
@@ -1711,14 +1711,18 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[2] {
             self.winds.get_mut(handle.slot)
         } else if handle.class_id == self.entity_registry.classes[3] {
-            self.actors
+            self.physics_body_state
+                .actors
                 .actors
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[4] {
             self.audios.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[59] {
-            self.constraints.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.physics_body_state
+                .constraints
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[58] {
             self.static_usables
                 .get_mut(handle.slot)
@@ -1730,7 +1734,10 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[7] {
             self.loots.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[8] {
-            self.rigid_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.physics_body_state
+                .rigid_bodies
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[9] {
             self.ai_crew
                 .factions
@@ -1747,17 +1754,27 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[12] {
-            self.throwables.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.physics_body_state
+                .throwables
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[13] {
             self.projectiles.get_mut(handle.slot).map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[14] {
-            self.level_bodies.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.physics_body_state
+                .level_bodies
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[62] {
-            self.animated_bodies
+            self.physics_body_state
+                .animated_bodies
                 .get_mut(handle.slot)
                 .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[15] {
-            self.animations.get_mut(handle.slot).map(|v| &mut v.owner)
+            self.physics_body_state
+                .animations
+                .get_mut(handle.slot)
+                .map(|v| &mut v.owner)
         } else if handle.class_id == self.entity_registry.classes[16] {
             self.persistent_world
                 .health_doors
@@ -1935,6 +1952,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
         } else if handle.class_id == self.entity_registry.classes[3] {
             let pose = self.entity_registry.entities[entity].frame.pose;
             let actor = self
+                .physics_body_state
                 .actors
                 .actors
                 .get_mut(handle.slot)
@@ -2140,9 +2158,12 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 if handle.class_id == self.entity_registry.classes[2] {
                     self.winds.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[3] {
-                    self.actors.actors.schedule(handle.slot)?;
+                    self.physics_body_state
+                        .actors
+                        .actors
+                        .schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[59] {
-                    self.constraints.schedule(handle.slot)?;
+                    self.physics_body_state.constraints.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[58] {
                     self.static_usables.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[5] {
@@ -2153,7 +2174,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.entity_registry.classes[7] {
                     self.loots.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[8] {
-                    self.rigid_bodies.schedule(handle.slot)?;
+                    self.physics_body_state.rigid_bodies.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[9] {
                     self.ai_crew.factions.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[10] {
@@ -2163,11 +2184,13 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 } else if handle.class_id == self.entity_registry.classes[13] {
                     self.projectiles.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[14] {
-                    self.level_bodies.schedule(handle.slot)?;
+                    self.physics_body_state.level_bodies.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[62] {
-                    self.animated_bodies.schedule(handle.slot)?;
+                    self.physics_body_state
+                        .animated_bodies
+                        .schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[15] {
-                    self.animations.schedule(handle.slot)?;
+                    self.physics_body_state.animations.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[16] {
                     self.persistent_world.health_doors.schedule(handle.slot)?;
                 } else if handle.class_id == self.entity_registry.classes[17] {

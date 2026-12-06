@@ -133,6 +133,7 @@ impl PhysicsScene {
             return Ok(true);
         }
         if !self
+            .physics_body_state
             .simulation
             .as_ref()
             .is_some_and(|driver| driver.is_idle())

@@ -18,7 +18,10 @@ impl PhysicsScene {
         &self,
         navigation: &mut CollisionWorld,
     ) -> Result<(), String> {
-        for pool in [&self.rigid_bodies, &self.throwables] {
+        for pool in [
+            &self.physics_body_state.rigid_bodies,
+            &self.physics_body_state.throwables,
+        ] {
             for component in pool.iter() {
                 if component.body().is_none() {
                     continue;

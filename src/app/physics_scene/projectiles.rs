@@ -256,7 +256,7 @@ impl PhysicsScene {
             let actor = self.entity_registry.entities[child_index]
                 .components
                 .reference_actor
-                .and_then(|handle| self.actors.actors.get(handle.slot))
+                .and_then(|handle| self.physics_body_state.actors.actors.get(handle.slot))
                 .ok_or("projectile child reference actor absent")?;
             if actor.binding.entity != Some(index) {
                 return Err("projectile child binding differs from live parent".into());
@@ -309,9 +309,12 @@ impl PhysicsScene {
                     .components
                     .reference_actor
                     .ok_or("projectile child actor absent")?;
-                self.actors.actors[usize::from(actor.slot)].set_transform(child.frame, false);
+                self.physics_body_state.actors.actors[usize::from(actor.slot)]
+                    .set_transform(child.frame, false);
                 self.entity_registry.entities[index].frame.pose = child.frame;
-                let generation = self.actors.actors[usize::from(actor.slot)].owner.generation;
+                let generation = self.physics_body_state.actors.actors[usize::from(actor.slot)]
+                    .owner
+                    .generation;
                 self.request_post_physics_actor(usize::from(actor.slot), generation)?;
             }
             pending.next += 1;
@@ -596,6 +599,7 @@ impl PhysicsScene {
             .reference_actor
             .ok_or("projectile FX reference actor absent")?;
         let frame = self
+            .physics_body_state
             .actors
             .actors
             .get(actor.slot)
@@ -662,11 +666,11 @@ impl PhysicsScene {
             .components
             .reference_actor
             .ok_or("projectile actual reference actor absent")?;
-        let updates = &self.pre_updates;
-        self.actors.attach_body(
+        let updates = &self.physics_body_state.pre_updates;
+        self.physics_body_state.actors.attach_body(
             usize::from(actor.slot),
             movement,
-            self.pre_frame,
+            self.physics_body_state.pre_frame,
             |actors, index| {
                 updates.updates.enqueue(
                     crate::gameplay::physics_world::update_queue::ObjectReference::capture(Some((
@@ -715,13 +719,14 @@ impl PhysicsScene {
             .movement_body
             .ok_or("projectile reference interface absent")?;
         let actor = self
+            .physics_body_state
             .actors
             .bodies
             .get(body)
             .ok_or("projectile reference slot absent")?
             .actor
             .ok_or("registered projectile reference actor absent")?;
-        self.actors.detach_body(actor, body)?;
+        self.physics_body_state.actors.detach_body(actor, body)?;
         self.projectiles
             .get_mut(handle.slot)
             .ok_or("projectile reference payload disappeared")?
@@ -802,6 +807,7 @@ impl PhysicsScene {
         }
         if let Some(body) = component.movement_body {
             let slot = self
+                .physics_body_state
                 .actors
                 .bodies
                 .get(body)
@@ -809,10 +815,11 @@ impl PhysicsScene {
             if slot.actor.is_some() {
                 return Err("projectile reference interface still attached".into());
             }
-            self.free_rigid_movement
+            self.physics_body_state
+                .free_rigid_movement
                 .try_reserve(1)
                 .map_err(|error| format!("projectile reference slot return: {error}"))?;
-            self.free_rigid_movement.push(body);
+            self.physics_body_state.free_rigid_movement.push(body);
             component.movement_body = None;
         }
         Ok(())
@@ -1105,7 +1112,8 @@ impl PhysicsScene {
             .components
             .reference_actor
         {
-            self.actors
+            self.physics_body_state
+                .actors
                 .actors
                 .get_mut(actor.slot)
                 .ok_or("projectile launch actor absent")?
@@ -1188,7 +1196,7 @@ impl PhysicsScene {
             let actor = entity
                 .components
                 .reference_actor
-                .and_then(|handle| self.actors.actors.get(handle.slot))
+                .and_then(|handle| self.physics_body_state.actors.actors.get(handle.slot))
                 .ok_or("projectile finite motion owner absent")?;
             //629a6f ->750de0(priority2,R9=false) only reads the original
             //ordered requests. It neither advances their expiry nor applies

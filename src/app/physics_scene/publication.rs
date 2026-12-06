@@ -15,7 +15,7 @@ macro_rules! scene_publication_events {
         let mut constraint_removal = constraint_removal::RemovalHost {
             owner_id: $scene.owner_id, class: $scene.entity_registry.classes[59],
             factory: $scene.entity_registry.factories[59], types: &$scene.entity_registry.types,
-            pool: &mut $scene.constraints, entities: &mut $scene.entity_registry.entities,
+            pool: &mut $scene.physics_body_state.constraints, entities: &mut $scene.entity_registry.entities,
             events: $entity_events,
         };
         scene_publication_events!(@dispatch, $scene, $registry, $events,
@@ -27,8 +27,8 @@ macro_rules! scene_publication_events {
     (@dispatch, $scene:ident, $registry:expr, $events:ident, $removed:expr) => {
         let on_constraint_removed = &mut $removed;
         let d4 = &mut $scene.entity_flags_d4;
-        let post_task = &$scene.post_updates;
-        let post_frame = $scene.post_frame;
+        let post_task = &$scene.physics_body_state.post_updates;
+        let post_frame = $scene.physics_body_state.post_frame;
         let mut entity_activation = |entity: usize,
             component: &mut crate::app::rigid_body::RigidBodyComponent,
             active: bool, flags: u32, registry: &mut ComponentRegistry,
@@ -48,14 +48,14 @@ macro_rules! scene_publication_events {
             })
         };
         let mut observer = startup::WorldActivationObserver { owner: $scene.owner_id,
-            rigid: [($scene.entity_registry.classes[8], &mut $scene.rigid_bodies),
-                ($scene.entity_registry.classes[12], &mut $scene.throwables)],
-            body_events: &mut $scene.body_activation_events, contacts: &mut $scene.water.contacts, registry: &mut *$registry,
+            rigid: [($scene.entity_registry.classes[8], &mut $scene.physics_body_state.rigid_bodies),
+                ($scene.entity_registry.classes[12], &mut $scene.physics_body_state.throwables)],
+            body_events: &mut $scene.physics_body_state.body_activation_events, contacts: &mut $scene.water.contacts, registry: &mut *$registry,
             entity_activation: &mut entity_activation };
         let mut $events = ComponentPublicationEvents { components: TriggerComponentStore {
             trigger_class: $scene.entity_registry.classes[0], water_class: $scene.entity_registry.classes[1],
             triggers: &mut $scene.triggers, waters: &mut $scene.water.waters,
-            actors: &mut $scene.actors, deferred: &mut $scene.component_lifecycle.deferred },
+            actors: &mut $scene.physics_body_state.actors, deferred: &mut $scene.component_lifecycle.deferred },
             signals: &mut $scene.component_lifecycle.signals,
             dispatch: |signal: &mut crate::gameplay::signal::Signal<usize, usize>,
                 subscriber: usize, callback: usize,

@@ -201,7 +201,7 @@ impl PhysicsScene {
             state.remaining = Some(delay);
             state.enabled = false;
             self.entity_registry.entities[index].entity_flags_d7 &= !1;
-            self.static_usable_updates_pending = true;
+            self.physics_body_state.static_usable_updates_pending = true;
             registry.base_update_add(handle, self)?;
         }
         self.usable_uses.push_back(AcceptedUse {
@@ -557,7 +557,7 @@ impl PhysicsScene {
         &mut self,
         world: &bevy::prelude::World,
     ) -> Result<(), String> {
-        if !self.static_usable_updates_pending {
+        if !self.physics_body_state.static_usable_updates_pending {
             return Ok(());
         }
         let clock = world
@@ -610,7 +610,7 @@ impl PhysicsScene {
                     pending = true;
                 }
             }
-            self.static_usable_updates_pending = pending;
+            self.physics_body_state.static_usable_updates_pending = pending;
             Ok(())
         })();
         self.component_lifecycle.registry = Some(registry);
@@ -628,7 +628,7 @@ impl PhysicsScene {
             report,
             "\nStatic usable owners: total={} cooldown_pending={} accepted_uses={}",
             self.static_usables.allocated_count(),
-            self.static_usable_updates_pending,
+            self.physics_body_state.static_usable_updates_pending,
             self.usable_uses.len()
         );
         //These are the exact submitted F8 fixtures, observed only on demand.

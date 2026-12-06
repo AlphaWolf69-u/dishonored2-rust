@@ -200,24 +200,34 @@ fn rollback_rigid(
             let generation = component.owner.generation;
             component.unregister_start_listeners(entity_events, false, || {
                 if let Some(index) = scene
+                    .physics_body_state
                     .rigid_wind_bodies
                     .iter()
                     .position(|entry| *entry == (handle, generation))
                 {
-                    scene.rigid_wind_bodies.swap_remove(index);
+                    scene
+                        .physics_body_state
+                        .rigid_wind_bodies
+                        .swap_remove(index);
                 }
                 Ok(())
             })?;
-            component.unregister_activation_listener(&mut scene.body_activation_events)?;
+            component.unregister_activation_listener(
+                &mut scene.physics_body_state.body_activation_events,
+            )?;
             let movement = component.movement_body()?;
             if let Some(actor) = scene
+                .physics_body_state
                 .actors
                 .bodies
                 .get(movement)
                 .ok_or("rigid movement absent")?
                 .actor
             {
-                scene.actors.detach_body(actor, movement)?;
+                scene
+                    .physics_body_state
+                    .actors
+                    .detach_body(actor, movement)?;
             }
             component.clear_body_update_pause();
         }
@@ -235,24 +245,33 @@ fn rollback_rigid(
         let generation = component.owner.generation;
         component.unregister_start_listeners(entity_events, false, || {
             if let Some(index) = scene
+                .physics_body_state
                 .rigid_wind_bodies
                 .iter()
                 .position(|entry| *entry == (handle, generation))
             {
-                scene.rigid_wind_bodies.swap_remove(index);
+                scene
+                    .physics_body_state
+                    .rigid_wind_bodies
+                    .swap_remove(index);
             }
             Ok(())
         })?;
-        component.unregister_activation_listener(&mut scene.body_activation_events)?;
+        component
+            .unregister_activation_listener(&mut scene.physics_body_state.body_activation_events)?;
         let movement = component.movement_body()?;
         if let Some(actor) = scene
+            .physics_body_state
             .actors
             .bodies
             .get(movement)
             .ok_or("rigid movement absent")?
             .actor
         {
-            scene.actors.detach_body(actor, movement)?;
+            scene
+                .physics_body_state
+                .actors
+                .detach_body(actor, movement)?;
         }
         component.clear_body_update_pause();
     }
