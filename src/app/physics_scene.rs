@@ -39,6 +39,8 @@ use crate::{
 mod publication;
 mod entity_registry;
 use entity_registry::EntityRegistry;
+mod physics_queries;
+use physics_queries::PhysicsQueries;
 #[macro_use]
 mod rigid_family;
 mod ai_cue_components;
@@ -155,7 +157,6 @@ pub(super) struct PhysicsScene {
     rigid_post_path: Vec<usize>,
     body_activation_events:
         crate::gameplay::physics_world::body_activation_events::BodyActivationEvents,
-    world: Arc<RwLock<LevelPointQueries>>,
     grapple_dependency_ranges: [Option<[i32; 2]>; 5],
     entity_registry: EntityRegistry,
     triggers: ComponentPool<TriggerComponent>,
@@ -246,9 +247,7 @@ pub(super) struct PhysicsScene {
     trigger_range: [i32; 2],
     area_range: [i32; 2],
     dependency_ranges: [[i32; 2]; 2],
-    queries: CollisionQueries<WorldPointRequest, ShapePointContact>,
-    sensor_queries: Option<occluded_sensor::SensorQueries>,
-    executor: WorldPointQuery,
+    physics_queries: PhysicsQueries,
     retirement: Option<lifetime::Retirement>,
     gameplay_component_drain: Option<lifetime::Retirement>,
     ai_crew: AiCrewState,
@@ -405,16 +404,17 @@ impl PhysicsScene {
 
     pub(super) fn point_queries(&self) -> Result<Arc<RwLock<LevelPointQueries>>, String> {
         let query_owner = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "level physics query owner is poisoned".to_owned())?;
         query_owner.ready().map_err(str::to_owned)?;
         drop(query_owner);
-        Ok(self.world.clone())
+        Ok(self.physics_queries.world.clone())
     }
 
     fn finish_point_queries(&mut self) -> Result<(), String> {
-        let shared_world = self.world.clone();
+        let shared_world = self.physics_queries.world.clone();
         let world = shared_world
             .read()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -463,6 +463,7 @@ impl PhysicsScene {
         // Publish through the existing owner after all component startup writes.
         // Once published, render/FX leases share the same immutable geometry.
         let mut query_owner = self
+            .physics_queries
             .world
             .write()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -709,7 +710,12 @@ impl PhysicsScene {
             pre_path: Vec::new(),
             body_commands: crate::gameplay::physics_world::commands::PhysicsCommands::new()?,
             body_activation_events: Default::default(),
-            world: Arc::new(RwLock::new(LevelPointQueries::new(world, geometry))),
+            physics_queries: PhysicsQueries {
+                world: Arc::new(RwLock::new(LevelPointQueries::new(world, geometry))),
+                queries: CollisionQueries::default(),
+                sensor_queries: Some(occluded_sensor::SensorQueries::default()),
+                executor: WorldPointQuery::new(u32::MAX)?,
+            },
             triggers: types.create_pool(factories[0], &cvars.cvars)?,
             water: WaterState {
                 water_bindings,
@@ -850,22 +856,19 @@ impl PhysicsScene {
             trigger_range,
             area_range,
             dependency_ranges,
-            queries: CollisionQueries::default(),
-            sensor_queries: Some(occluded_sensor::SensorQueries::default()),
-            executor: WorldPointQuery::new(u32::MAX)?,
             retirement: None,
             gameplay_component_drain: None,
         };
         drop(cvars);
         startup::install_activation_observers(&mut scene.signals, owner_id);
-        scene.queries.set_submission_allowed(true);
+        scene.physics_queries.queries.set_submission_allowed(true);
         let mut registry = scene
             .registry
             .take()
             .ok_or("physics component registry absent")?;
         let preparation = (|| -> Result<(), String> {
             let mut entity_indices = HashMap::<String, usize>::new();
-            let query_owner = scene.world.clone();
+            let query_owner = scene.physics_queries.world.clone();
             let query_world = query_owner
                 .read()
                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -1359,13 +1362,13 @@ impl PhysicsScene {
     /// the caller accepts only 1. Otherwise any started water contact admits
     /// the group. This Boolean result is independent of the distance sort.
     pub(super) fn water_at(&mut self, position: [f32; 3]) -> Result<bool, String> {
-        let shared_world = self.world.clone();
+        let shared_world = self.physics_queries.world.clone();
         let world = shared_world
             .read()
             .map_err(|_| "level physics query owner is poisoned")?;
         let mut contacts = Vec::new();
         world.storage.point_query(
-            &mut self.executor,
+            &mut self.physics_queries.executor,
             &WorldPointRequest::water(position),
             |shape| {
                 Ok(WorldQueryShape {
@@ -1408,20 +1411,20 @@ impl PhysicsScene {
         position: [f32; 3],
     ) -> Result<bool, String> {
         view.query
-            .submit(&mut self.queries, true, true, position)
+            .submit(&mut self.physics_queries.queries, true, true, position)
             .map_err(|e| e.to_string())?;
         let hierarchy = self.entity_registry.types.classes().hierarchy();
         let mut head_water_surface: Option<f32> = None;
         let mut head_water_is_ocean = false;
         let mut head_water_current = None;
-        let shared_world = self.world.clone();
+        let shared_world = self.physics_queries.world.clone();
         let world = shared_world
             .read()
             .map_err(|_| "level physics query owner is poisoned")?;
         let completed = view.resolve(
             &world.storage,
-            &mut self.executor,
-            &mut self.queries,
+            &mut self.physics_queries.executor,
+            &mut self.physics_queries.queries,
             |shape| {
                 Ok(WorldQueryShape {
                     shapes: &world
@@ -1827,6 +1830,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .ok_or("trigger declaration absent")?;
             let (position, collision) = {
                 let world = self
+                    .physics_queries
                     .world
                     .read()
                     .map_err(|_| "level physics query owner is poisoned")?;
@@ -1850,6 +1854,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
             };
             scene_publication_events!(self, registry, events);
             let mut query_owner = self
+                .physics_queries
                 .world
                 .write()
                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -1951,6 +1956,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 .declaration
                 .ok_or("trigger declaration absent")?;
             let keyframed = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "level physics query owner is poisoned")?
@@ -1968,6 +1974,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
             };
             scene_publication_events!(self, registry, events);
             let mut query_owner = self
+                .physics_queries
                 .world
                 .write()
                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -2007,6 +2014,7 @@ impl ComponentLifecycleWorld for PhysicsScene {
                 };
                 scene_publication_events!(self, registry, events);
                 let mut query_owner = self
+                    .physics_queries
                     .world
                     .write()
                     .map_err(|_| "level physics query owner is poisoned")?;

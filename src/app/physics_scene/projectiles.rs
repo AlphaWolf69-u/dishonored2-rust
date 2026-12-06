@@ -132,7 +132,7 @@ impl PhysicsScene {
                     .body()
                     .ok_or("deflection body absent")?;
                 self.rigid_component_mut(checked.handle)?.start_behavior = Some(2);
-                let shared = self.world.clone();
+                let shared = self.physics_queries.world.clone();
                 let mut guard = shared
                     .write()
                     .map_err(|_| "deflection body world poisoned")?;
@@ -467,6 +467,7 @@ impl PhysicsScene {
         }
         let id = component.body().ok_or("projectile source body absent")?;
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "projectile source mass world poisoned")?;
@@ -941,7 +942,11 @@ impl PhysicsScene {
             .ok_or_else(|| "projectile source payload absent".into())
     }
     pub(in crate::app) fn projectile_gravity(&self) -> Result<Vec3, String> {
-        let world = self.world.read().map_err(|_| "projectile world poisoned")?;
+        let world = self
+            .physics_queries
+            .world
+            .read()
+            .map_err(|_| "projectile world poisoned")?;
         Ok(Vec3::from_array(
             world.storage.info.gravity[..3].try_into().unwrap(),
         ))
@@ -962,7 +967,7 @@ impl PhysicsScene {
             .take()
             .ok_or("projectile impulse registry unavailable")?;
         let result = (|| {
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             scene_publication_events!(self, &mut registry, publication);
             let mut world = shared
                 .write()
@@ -1202,6 +1207,7 @@ impl PhysicsScene {
             runtime.orient_for_segment(dt, direction);
             let query_end = flight.end + direction * runtime.forward_extent;
             let world = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "projectile canonical query world poisoned")?;
@@ -1211,7 +1217,7 @@ impl PhysicsScene {
                 .ok_or("projectile payload absent")?;
             component.ray_hits(
                 &world,
-                &mut self.executor,
+                &mut self.physics_queries.executor,
                 flight.start,
                 query_end,
                 overlapping_spawner,
@@ -1545,8 +1551,11 @@ impl PhysicsScene {
                                 }
                                 flags.ok_or("projectile hit body generation stale")?
                             } else {
-                                let world =
-                                    self.world.read().map_err(|_| "projectile world poisoned")?;
+                                let world = self
+                                    .physics_queries
+                                    .world
+                                    .read()
+                                    .map_err(|_| "projectile world poisoned")?;
                                 world
                                     .storage
                                     .bodies

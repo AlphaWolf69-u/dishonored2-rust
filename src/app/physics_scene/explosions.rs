@@ -49,6 +49,7 @@ impl ExplosionQueries {
 impl PhysicsScene {
     pub(in crate::app) fn explosion_queries_ready(&self) -> Result<bool, String> {
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "explosion canonical world poisoned")?;
@@ -101,6 +102,7 @@ impl PhysicsScene {
             }),
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "explosion canonical world poisoned")?;
@@ -340,6 +342,7 @@ impl PhysicsScene {
             let mut occluded = d.occlusion_layers != 0;
             if occluded {
                 let world = self
+                    .physics_queries
                     .world
                     .read()
                     .map_err(|_| "explosion occlusion world poisoned")?;
@@ -388,6 +391,7 @@ impl PhysicsScene {
             //independent of damage amount and never substitutes the AABB center.
             if d.contact_material.is_some() {
                 let world = self
+                    .physics_queries
                     .world
                     .read()
                     .map_err(|_| "explosion contact ray world poisoned")?;
@@ -532,7 +536,7 @@ impl PhysicsScene {
             .take()
             .ok_or("explosion component registry unavailable")?;
         let result = (|| {
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             scene_publication_events!(self, &mut registry, publication);
             let mut world = shared
                 .write()

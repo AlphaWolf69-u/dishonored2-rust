@@ -491,6 +491,7 @@ pub(super) fn poll_owned(
         {
             let query_world = host
                 .scene
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -1393,7 +1394,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 .owner(handle)?
                 .declaration
                 .ok_or("trigger declaration absent")?;
-            let shared = scene.world.clone();
+            let shared = scene.physics_queries.world.clone();
             let mut query_owner = shared
                 .write()
                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -1833,7 +1834,7 @@ impl ComponentReleaseWorld for Host<'_> {
         }
         if handle.class_id == self.scene.entity_registry.classes[0] {
             let scene = &mut self.scene;
-            let shared = scene.world.clone();
+            let shared = scene.physics_queries.world.clone();
             let mut query_owner = shared
                 .write()
                 .map_err(|_| "level physics query owner is poisoned")?;

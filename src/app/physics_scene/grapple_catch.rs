@@ -182,7 +182,7 @@ impl PhysicsScene {
             .take()
             .ok_or("GrappleCatch registry borrowed")?;
         let result = (|| {
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             let mut guard = shared
                 .write()
                 .map_err(|_| "GrappleCatch physics world poisoned")?;
@@ -327,6 +327,7 @@ impl PhysicsScene {
             .entity_frame(live, id)?
             .ok_or("GrappleCatch ray target frame absent")?;
         let guard = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "GrappleCatch ray world poisoned")?;

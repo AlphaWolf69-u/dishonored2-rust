@@ -143,6 +143,7 @@ impl PhysicsScene {
                     .unwrap_or(collision_filter::layer::NPC_BODY_ANIMATED);
                 let material = if let Some(material) = atom(&fields, "m_material") {
                     let mut world = self
+                        .physics_queries
                         .world
                         .write()
                         .map_err(|_| "animated physics owner poisoned")?;
@@ -186,6 +187,7 @@ impl PhysicsScene {
                 component.animation = Some((placement, mapping));
                 {
                     let mut world = self
+                        .physics_queries
                         .world
                         .write()
                         .map_err(|_| "animated physics owner poisoned")?;
@@ -238,7 +240,7 @@ impl PhysicsScene {
             .as_ref()
             .ok_or("animated collision has no joint mapping")?;
         let frame = self.entity_registry.entities[index].frame.pose;
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "animated collision world poisoned")?;

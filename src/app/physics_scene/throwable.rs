@@ -79,6 +79,7 @@ impl PhysicsScene {
                     {
                         let body = {
                             let guard = self
+                                .physics_queries
                                 .world
                                 .read()
                                 .map_err(|_| "sticky contact world poisoned")?;
@@ -220,6 +221,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         use crate::gameplay::collision_user_data::CollisionUserData;
         let guard = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "contact impulse world poisoned")?;
@@ -364,6 +366,7 @@ impl PhysicsScene {
             if let Some(profile) = profile {
                 let dynamic = {
                     let world = self
+                        .physics_queries
                         .world
                         .read()
                         .map_err(|_| "contact damping world poisoned")?;
@@ -464,6 +467,7 @@ impl PhysicsScene {
             if params.attacker.is_none() {
                 let body = component.body().ok_or("self-damage body absent")?;
                 let world = self
+                    .physics_queries
                     .world
                     .read()
                     .map_err(|_| "self-damage world poisoned")?;
@@ -818,7 +822,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         if let Some(handle) = self.document_rigid(index)? {
             if let Some(body) = self.rigid_component(handle)?.body() {
-                let shared = self.world.clone();
+                let shared = self.physics_queries.world.clone();
                 let mut guard = shared.write().map_err(|_| "entity pose world poisoned")?;
                 let world = &mut *guard;
                 let matrix = [
@@ -1089,7 +1093,7 @@ impl PhysicsScene {
             .and_then(entities::rigid_body_behavior_kind)
             .ok_or("bound rigid declared behavior absent")?;
         let behavior = self.bound_document_behavior(live, index, authored)?;
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "bound body mode world poisoned")?;
@@ -1141,7 +1145,7 @@ impl PhysicsScene {
                 .and_then(entities::rigid_body_behavior_kind)
                 .ok_or("graph body has no declared physics behavior")?,
         };
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "graph body mode world poisoned")?;
@@ -1285,7 +1289,7 @@ impl PhysicsScene {
                         .rigid_component(handle)?
                         .body()
                         .ok_or("bound body absent")?;
-                    let shared = self.world.clone();
+                    let shared = self.physics_queries.world.clone();
                     let mut guard = shared.write().map_err(|_| "unbind world poisoned")?;
                     let world = &mut *guard;
                     scene_publication_events!(self, &mut registry, publication);
@@ -1389,7 +1393,7 @@ impl PhysicsScene {
             //prototype readiness. Its typed declaration is already admitted
             //here; preserve4c7930's predicate before that later Init drain.
             ||self.prepared_whale_oil_tanks.iter().any(|plan|plan.actor==self.entity_registry.entities[index].shared);
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "Throwable world owner is poisoned")?;
@@ -1434,7 +1438,7 @@ impl PhysicsScene {
         let body = component
             .body()
             .ok_or("Throwable Start has no actual body")?;
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "Throwable world owner is poisoned")?;
@@ -1527,7 +1531,7 @@ impl PhysicsScene {
         let body = component
             .body()
             .ok_or("Throwable binding has no actual body")?;
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "Throwable world owner is poisoned")?;
@@ -1608,7 +1612,11 @@ impl PhysicsScene {
             .entity
             .ok_or("sticking Throwable is unlinked")?;
         let (parent, dynamic_target) = {
-            let world = self.world.read().map_err(|_| "stick world poisoned")?;
+            let world = self
+                .physics_queries
+                .world
+                .read()
+                .map_err(|_| "stick world poisoned")?;
             let body = world
                 .storage
                 .bodies
@@ -1668,7 +1676,7 @@ impl PhysicsScene {
                             .rigid_component(handle)?
                             .body()
                             .ok_or("sticking body absent")?;
-                        let shared = self.world.clone();
+                        let shared = self.physics_queries.world.clone();
                         let mut guard = shared.write().map_err(|_| "stick world poisoned")?;
                         let world = &mut *guard;
                         scene_publication_events!(self, &mut registry, publication);
@@ -1715,7 +1723,7 @@ impl PhysicsScene {
                         ]
                     }
                 });
-                let shared = self.world.clone();
+                let shared = self.physics_queries.world.clone();
                 let mut guard = shared.write().map_err(|_| "stick world poisoned")?;
                 let world = &mut *guard;
                 {

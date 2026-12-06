@@ -143,11 +143,12 @@ impl PhysicsScene {
                 ];
                 {
                     let owner = self
+                        .physics_queries
                         .world
                         .read()
                         .map_err(|_| "DSM collision query owner poisoned")?;
                     owner.point_hits(
-                        &mut self.executor,
+                        &mut self.physics_queries.executor,
                         &WorldPointRequest::environment(position),
                         &mut hits,
                     )?;

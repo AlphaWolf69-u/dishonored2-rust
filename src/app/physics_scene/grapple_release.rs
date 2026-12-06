@@ -251,7 +251,7 @@ impl PhysicsScene {
                 //808e20 tests modeFE==1. The host's canonical body flags4
                 //mirror that live keyframe mode, including pickup changes;
                 //start_behavior is merely the cached Start request.
-                let shared = self.world.clone();
+                let shared = self.physics_queries.world.clone();
                 let mut guard = shared
                     .write()
                     .map_err(|_| "Far Reach body world poisoned")?;

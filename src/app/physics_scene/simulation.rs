@@ -168,7 +168,7 @@ impl PhysicsScene {
             return Ok(());
         }
         let step = step.ok_or("retired contact has no accepted physical solver step")?;
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let guard = shared
             .read()
             .map_err(|_| "retired contact world is poisoned")?;
@@ -199,7 +199,7 @@ impl PhysicsScene {
         if !contacts.trigger_events_pending() {
             return Ok(());
         }
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "trigger event world is poisoned")?;
@@ -278,7 +278,7 @@ impl PhysicsScene {
     }
 
     fn dispatch_frame_commands(&mut self) -> Result<(), String> {
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let commands = &mut self.body_commands;
         let mut registry = self
             .registry
@@ -301,7 +301,7 @@ impl PhysicsScene {
     /// Actual opcode6 FIFO dispatch. The retirement owner also drains this
     /// before body Stop; a failed listener retains both queue and cursor.
     pub(super) fn drain_activation_commands(&mut self, cursor: &mut usize) -> Result<(), String> {
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut registry = self
             .registry
             .take()
@@ -451,6 +451,7 @@ impl PhysicsScene {
                 }
                 Phase::Begin => {
                     let mut guard = self
+                        .physics_queries
                         .world
                         .write()
                         .map_err(|_| "physics frame world is poisoned")?;
@@ -473,6 +474,7 @@ impl PhysicsScene {
                 }
                 Phase::Profiles => {
                     let mut guard = self
+                        .physics_queries
                         .world
                         .write()
                         .map_err(|_| "physics profile world is poisoned")?;
@@ -517,7 +519,7 @@ impl PhysicsScene {
                     while frame.cursor < driver.bodies.len() {
                         if frame.velocity.is_none() {
                             let body = driver.bodies[frame.cursor];
-                            let shared = self.world.clone();
+                            let shared = self.physics_queries.world.clone();
                             let guard = shared
                                 .read()
                                 .map_err(|_| "physics velocity world is poisoned")?;
@@ -593,7 +595,7 @@ impl PhysicsScene {
                                     .take()
                                     .ok_or("physics activation registry is absent")?;
                                 let result = (|| {
-                                    let shared = self.world.clone();
+                                    let shared = self.physics_queries.world.clone();
                                     scene_publication_events!(self, &mut registry, events);
                                     let mut guard = shared
                                         .write()
@@ -620,7 +622,7 @@ impl PhysicsScene {
                                 .take()
                                 .ok_or("physics velocity registry is absent")?;
                             let result = (|| {
-                                let shared = self.world.clone();
+                                let shared = self.physics_queries.world.clone();
                                 scene_publication_events!(self, &mut registry, events);
                                 let mut guard = shared
                                     .write()
@@ -647,6 +649,7 @@ impl PhysicsScene {
                         frame.cursor += 1;
                     }
                     let mut guard = self
+                        .physics_queries
                         .world
                         .write()
                         .map_err(|_| "physics timespace world is poisoned")?;
@@ -660,7 +663,7 @@ impl PhysicsScene {
                     frame.phase = Phase::Solve;
                 }
                 Phase::Solve => {
-                    let shared = self.world.clone();
+                    let shared = self.physics_queries.world.clone();
                     let mut registry = self
                         .registry
                         .take()
@@ -696,7 +699,7 @@ impl PhysicsScene {
                     frame.phase = Phase::ContactImpulses;
                 }
                 Phase::ContactCallbacks => {
-                    let shared = self.world.clone();
+                    let shared = self.physics_queries.world.clone();
                     let guard = shared
                         .read()
                         .map_err(|_| "prepared contact world is poisoned")?;
@@ -761,6 +764,7 @@ impl PhysicsScene {
                 Phase::ContactCommands => {
                     self.dispatch_frame_commands()?;
                     let guard = self
+                        .physics_queries
                         .world
                         .read()
                         .map_err(|_| "physics capture world is poisoned")?;
@@ -776,7 +780,7 @@ impl PhysicsScene {
                     if !driver.bodies.is_empty() {
                         while frame.cursor < driver.bodies.len() {
                             let body = driver.bodies[frame.cursor];
-                            let shared = self.world.clone();
+                            let shared = self.physics_queries.world.clone();
                             let guard = shared
                                 .read()
                                 .map_err(|_| "physics capture world is poisoned")?;

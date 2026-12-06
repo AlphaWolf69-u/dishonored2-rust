@@ -757,6 +757,7 @@ impl PhysicsScene {
             .filter(|_| d.ground_distance > 0.)
         {
             let world = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "explosion ground query world poisoned")?;
@@ -793,11 +794,12 @@ impl PhysicsScene {
         let mut water = None;
         if d.water_fx.is_some() {
             let world = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "explosion water query world poisoned")?;
             world.storage.point_query(
-                &mut self.executor,
+                &mut self.physics_queries.executor,
                 &WorldPointRequest::water(request.position.to_array()),
                 |shape| {
                     Ok(WorldQueryShape {
@@ -849,6 +851,7 @@ impl PhysicsScene {
         hit: &ShapeRayContact,
     ) -> Result<Option<Contact>, String> {
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "explosion contact material world poisoned")?;

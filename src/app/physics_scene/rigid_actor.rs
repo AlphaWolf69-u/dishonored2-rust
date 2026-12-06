@@ -1029,7 +1029,7 @@ impl PhysicsScene {
                 self.world.bodies.capacity()
             }
         }
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let guard = shared.read().map_err(|_| "queued rigid world poisoned")?;
         let mut host = Host {
             world: &guard.storage,
@@ -1122,6 +1122,7 @@ impl PhysicsScene {
         }
         let queued = !self.pre_updates.queue_is_empty();
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "rigid canonical world owner is poisoned")?;
@@ -1247,6 +1248,7 @@ impl PhysicsScene {
         joint_frames: Option<&super::super::joint_frames::JointFrames>,
     ) -> Result<(), String> {
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "rigid post publication world owner is poisoned")?;
@@ -1344,6 +1346,7 @@ impl PhysicsScene {
             return Ok(());
         }
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "rigid canonical world owner is poisoned")?;

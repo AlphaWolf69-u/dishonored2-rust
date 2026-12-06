@@ -53,6 +53,7 @@ pub(super) fn rollback(
         // A suspended creation/Start owns the world's publication cursor.
         // Unwind that component before touching previously completed bodies.
         let creation = scene
+            .physics_queries
             .world
             .read()
             .map_err(|_| "level physics query owner is poisoned")?
@@ -102,7 +103,7 @@ fn rollback_rigid(
     entity_events: &mut EntityEvents,
     handle: ComponentHandle,
 ) -> Result<(), String> {
-    let shared = scene.world.clone();
+    let shared = scene.physics_queries.world.clone();
     let mut guard = shared
         .write()
         .map_err(|_| "level physics query owner is poisoned")?;
@@ -380,6 +381,7 @@ pub(super) fn rollback_runtime_entities(
             }
         }
         let entered = scene
+            .physics_queries
             .world
             .read()
             .map_err(|_| "runtime rollback world poisoned")?

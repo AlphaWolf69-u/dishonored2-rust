@@ -310,6 +310,7 @@ impl PhysicsScene {
             return Ok(1);
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -379,7 +380,7 @@ impl PhysicsScene {
                 }
                 Ok(())
             })?;
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             let mut world = shared
                 .write()
                 .map_err(|_| "bound rigid motion world poisoned")?;

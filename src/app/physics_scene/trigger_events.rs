@@ -72,6 +72,7 @@ impl PhysicsScene {
             proxy.position,
         );
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "player trigger query world poisoned")?;

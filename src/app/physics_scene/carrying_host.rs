@@ -540,7 +540,7 @@ impl CarryHost<'_> {
         let scene = &mut *self.scene;
         let mut registry = scene.registry.take().ok_or("carry registry absent")?;
         let result = (|| {
-            let shared = scene.world.clone();
+            let shared = scene.physics_queries.world.clone();
             let mut world = shared.write().map_err(|_| "carry world is poisoned")?;
             let world = &mut *world;
             scene_publication_events!(scene, &mut registry, publication);
@@ -576,7 +576,7 @@ impl CarryHost<'_> {
         let length = direction.length();
         let unit = direction / direction.length_squared().max(f32::MIN_POSITIVE).sqrt();
         let displacement = direction + unit * f32::from_bits(0x3da3d70a);
-        let shared = self.scene.world.clone();
+        let shared = self.scene.physics_queries.world.clone();
         let queries = shared
             .read()
             .map_err(|_| "carry shape query world is poisoned")?;
@@ -965,7 +965,7 @@ impl super::super::carrying::Host for CarryHost<'_> {
                 origin += shift;
                 Vec3::from_array(frame.position) + shift
             };
-            let shared = self.scene.world.clone();
+            let shared = self.scene.physics_queries.world.clone();
             let queries = shared.read().map_err(|_| "throw world poisoned")?;
             let gravity = Vec3::from_array(queries.storage.info.gravity[..3].try_into().unwrap());
             let mut velocity = settings

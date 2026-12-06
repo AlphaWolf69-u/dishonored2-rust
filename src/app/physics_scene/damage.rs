@@ -75,7 +75,7 @@ impl PhysicsScene {
                 }
                 let handle = self.document_rigid(index).ok().flatten()?;
                 let body = self.rigid_component(handle).ok()?.body()?;
-                let world = self.world.read().ok()?;
+                let world = self.physics_queries.world.read().ok()?;
                 let body = world.storage.bodies.get(body)?;
                 let geometry = world.geometry.shapes.get(body.shape)?.as_ref()?;
                 let query = &geometry.query_shapes;

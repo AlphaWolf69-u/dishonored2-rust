@@ -26,6 +26,7 @@ impl PhysicsScene {
     ) -> Result<Vec<GrenadeObservation>, String> {
         let mut result = Vec::new();
         let physics = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "grenade diagnostic physics owner poisoned")?;

@@ -180,7 +180,11 @@ impl PhysicsScene {
             }
             if let Some(h) = self.document_rigid(index)? {
                 let body_id = self.rigid_component(h)?.body();
-                let world = self.world.read().map_err(|_| "fixture world poisoned")?;
+                let world = self
+                    .physics_queries
+                    .world
+                    .read()
+                    .map_err(|_| "fixture world poisoned")?;
                 writeln!(
                     out,
                     "rigid={h:?} body={body_id:?} record={:?}",
@@ -238,6 +242,7 @@ impl PhysicsScene {
         )
         .unwrap();
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "fixture query world poisoned")?;
@@ -350,6 +355,7 @@ impl PhysicsScene {
             return Ok(());
         }
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "interaction sensor world poisoned")?;
@@ -424,6 +430,7 @@ impl PhysicsScene {
             return Err("interaction occlusion target generation stale".into());
         }
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "interaction occlusion world poisoned")?;

@@ -527,6 +527,7 @@ impl PhysicsScene {
             return Ok(false);
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "melee impulse world poisoned")?;
@@ -547,6 +548,7 @@ impl PhysicsScene {
             return Ok(false);
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "melee contact world poisoned")?;
@@ -584,6 +586,7 @@ impl PhysicsScene {
         };
         let dynamic = if let Some(body) = hit.body_id {
             let world = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "melee target world poisoned")?;
@@ -646,7 +649,11 @@ impl PhysicsScene {
         request: &Ray,
     ) -> Result<&'a [Contact], String> {
         {
-            let world = self.world.read().map_err(|_| "melee ray world poisoned")?;
+            let world = self
+                .physics_queries
+                .world
+                .read()
+                .map_err(|_| "melee ray world poisoned")?;
             world.ray_hits(
                 &mut queries.ray,
                 &WorldRayRequest {
@@ -682,6 +689,7 @@ impl PhysicsScene {
             return Ok(());
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "melee canonical world poisoned")?;
@@ -769,6 +777,7 @@ impl PhysicsScene {
         queries: &mut MeleeQueries,
     ) -> Result<(), String> {
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "melee result world poisoned")?;

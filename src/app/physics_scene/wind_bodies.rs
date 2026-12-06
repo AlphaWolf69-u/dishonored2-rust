@@ -61,6 +61,7 @@ impl PhysicsScene {
                 };
                 if let Some(wind) = selected {
                     let guard = self
+                        .physics_queries
                         .world
                         .read()
                         .map_err(|_| "Wind physics world poisoned")?;

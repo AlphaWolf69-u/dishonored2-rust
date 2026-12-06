@@ -293,7 +293,7 @@ impl PhysicsScene {
                 } else {
                     ([0.; 4], None)
                 };
-                let shared = self.world.clone();
+                let shared = self.physics_queries.world.clone();
                 scene_publication_events!(self, registry, publication);
                 let mut guard = shared
                     .write()
@@ -379,7 +379,7 @@ impl PhysicsScene {
         to: usize,
         registry: &mut ComponentRegistry,
     ) -> Result<(), String> {
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "entity-message physics world is poisoned")?;
@@ -460,7 +460,7 @@ impl PhysicsScene {
             )
         };
         component.velocities.requested_linear[3] = f32::from_bits(flags);
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         {
             scene_publication_events!(self, registry, publication);
             let mut guard = shared

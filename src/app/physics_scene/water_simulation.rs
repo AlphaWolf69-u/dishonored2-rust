@@ -210,6 +210,7 @@ impl PhysicsScene {
             let mut seed = clock.frame_marker() as u32;
             let delta = clock.delta(2).ok_or("water group2 clock absent")?;
             let guard = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "water physics world poisoned")?;

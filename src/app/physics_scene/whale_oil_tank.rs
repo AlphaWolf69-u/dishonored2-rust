@@ -520,7 +520,7 @@ impl PhysicsScene {
             }
         });
         let result = (|| {
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             scene_publication_events!(self, registry, publication);
             let mut guard = shared
                 .write()

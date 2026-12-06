@@ -494,6 +494,7 @@ impl PhysicsScene {
         drafts: Vec<BodyDraft>,
     ) -> Result<Vec<BodyResources>, String> {
         let mut query = self
+            .physics_queries
             .world
             .write()
             .map_err(|_| "runtime physics world is poisoned")?;
@@ -1293,6 +1294,7 @@ impl PhysicsScene {
     }
     pub(in crate::app) fn runtime_startup_owner(&self) -> Result<Option<EntityId>, String> {
         let creation = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "runtime startup world poisoned")?

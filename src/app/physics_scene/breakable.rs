@@ -92,7 +92,7 @@ impl PhysicsScene {
             .ok()?
             .and_then(|handle| self.rigid_component(handle).ok())?
             .body()?;
-        let world = self.world.read().ok()?;
+        let world = self.physics_queries.world.read().ok()?;
         let body = world.storage.bodies.get(body_id)?;
         if body.flags & 1 != 0 {
             return None;
@@ -1190,6 +1190,7 @@ impl PhysicsScene {
         let generation = component.owner.generation;
         let changed = {
             let mut query = self
+                .physics_queries
                 .world
                 .write()
                 .map_err(|_| "instigator physics world poisoned")?;
@@ -1229,6 +1230,7 @@ impl PhysicsScene {
             //do not become physics neighbors implicitly.
             let neighbors = {
                 let query = self
+                    .physics_queries
                     .world
                     .read()
                     .map_err(|_| "instigator constraint world poisoned")?;

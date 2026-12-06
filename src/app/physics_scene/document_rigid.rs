@@ -44,7 +44,7 @@ impl PhysicsScene {
         if component.is_initialized() {
             return Ok(());
         }
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -335,7 +335,7 @@ impl PhysicsScene {
             .collect::<Result<_, String>>()?;
         let mut projections = [0usize; 2];
         let mut materials = super::super::material_loading::MaterialCache::default();
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -560,7 +560,7 @@ impl PhysicsScene {
         if step == 4 {
             return Ok(());
         }
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -682,7 +682,7 @@ impl PhysicsScene {
         if step == 3 {
             return Ok(());
         }
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "level physics query owner is poisoned")?;
@@ -749,7 +749,7 @@ impl PhysicsScene {
             component.unregister_initialize_listeners(entity_events, false)?;
             component.advance_external_deinitialize()?;
         }
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "level physics query owner is poisoned")?;

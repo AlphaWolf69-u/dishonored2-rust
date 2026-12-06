@@ -329,7 +329,7 @@ impl PhysicsScene {
                 singleton[index].as_slice()
             }
         });
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "constraint filter world poisoned")?;
@@ -496,7 +496,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let mut registry = self.registry.take().ok_or("motor LOD registry absent")?;
         let result = (|| -> Result<(), String> {
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             let mut guard = shared.write().map_err(|_| "motor LOD world poisoned")?;
             let world = &mut *guard;
             let Some(bodies) = world.storage.driven_bodies(joint) else {
@@ -547,7 +547,8 @@ impl PhysicsScene {
         let Some((_, joint)) = self.placed_motor(live, name)? else {
             return Ok(None);
         };
-        self.world
+        self.physics_queries
+            .world
             .read()
             .map_err(|_| "motor world poisoned")?
             .storage
@@ -565,7 +566,7 @@ impl PhysicsScene {
         let Some((index, joint)) = self.placed_motor(live, name)? else {
             return Ok(false);
         };
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared.write().map_err(|_| "motor world poisoned")?;
         let world = &mut *guard;
         if let Some(bodies) =
@@ -937,7 +938,7 @@ impl PhysicsScene {
             );
             let timespace = usize::try_from(self.entity_registry.entities[index].timespace)
                 .map_err(|_| "constraint actual timespace index overflow")?;
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             let mut world = shared
                 .write()
                 .map_err(|_| "constraint world owner poisoned")?;
@@ -1040,7 +1041,7 @@ impl PhysicsScene {
         let generation = component.owner.generation;
         let joint = component.joint.or(component.retiring_joint);
         if let Some(joint) = joint {
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             let mut guard = shared
                 .write()
                 .map_err(|_| "constraint Deinit world poisoned")?;
@@ -1132,7 +1133,7 @@ impl PhysicsScene {
         let joint = component
             .joint
             .ok_or("constraint timespace callback lost actual joint")?;
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "constraint timespace world poisoned")?;
@@ -1170,7 +1171,7 @@ impl PhysicsScene {
             let joint = component
                 .joint
                 .ok_or("constraint enable lost actual joint")?;
-            let shared = self.world.clone();
+            let shared = self.physics_queries.world.clone();
             let mut guard = shared
                 .write()
                 .map_err(|_| "constraint admission world poisoned")?;

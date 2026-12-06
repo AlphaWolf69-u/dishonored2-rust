@@ -265,6 +265,7 @@ impl sensor::Host for Host<'_> {
     fn body_target(&self, body_id: u32) -> Result<Option<Target>, String> {
         let world = self
             .scene
+            .physics_queries
             .world
             .read()
             .map_err(|_| "sensor canonical world poisoned")?;
@@ -384,6 +385,7 @@ impl PhysicsScene {
             powers::far_reach::{Acquired, ObjectKind, ObjectTarget},
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "grapple candidate world poisoned")?;
@@ -530,10 +532,12 @@ impl PhysicsScene {
         output: &mut Vec<Hit>,
     ) -> Result<(), String> {
         let queries = self
+            .physics_queries
             .sensor_queries
             .as_mut()
             .ok_or("sensor query owner reentered")?;
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "sensor query world poisoned")?;
@@ -559,7 +563,8 @@ impl PhysicsScene {
         &mut self,
         request: Request,
     ) -> Result<QueryId, String> {
-        self.sensor_queries
+        self.physics_queries
+            .sensor_queries
             .as_mut()
             .ok_or("sensor query owner reentered")?
             .slots
@@ -575,7 +580,8 @@ impl PhysicsScene {
         if !id.is_valid() {
             return Ok(false);
         }
-        self.sensor_queries
+        self.physics_queries
+            .sensor_queries
             .as_mut()
             .ok_or("sensor query owner reentered")?
             .slots
@@ -588,7 +594,8 @@ impl PhysicsScene {
         if !id.is_valid() {
             return Ok(());
         }
-        self.sensor_queries
+        self.physics_queries
+            .sensor_queries
             .as_mut()
             .ok_or("sensor query owner reentered")?
             .slots
@@ -598,7 +605,8 @@ impl PhysicsScene {
             .map_err(|error| error.to_string())
     }
     pub(in crate::app) fn occluded_queries_pending(&self) -> bool {
-        self.sensor_queries
+        self.physics_queries
+            .sensor_queries
             .as_ref()
             .and_then(|queries| queries.slots.as_ref())
             .is_some_and(CollisionQueries::has_pending)
@@ -608,6 +616,7 @@ impl PhysicsScene {
         sensor: &mut Sensor,
     ) -> Result<(), String> {
         let queries = self
+            .physics_queries
             .sensor_queries
             .as_mut()
             .ok_or("sensor query owner reentered")?;
@@ -627,17 +636,19 @@ impl PhysicsScene {
     /// Call once at that boundary, not after each sensor submits new work.
     pub(in crate::app) fn execute_occluded_queries(&mut self) -> Result<(), String> {
         let mut queries = self
+            .physics_queries
             .sensor_queries
             .take()
             .ok_or("sensor query owner reentered")?;
         let result = (|| {
             let world = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "sensor canonical world poisoned")?;
             queries.execute(&world)
         })();
-        self.sensor_queries = Some(queries);
+        self.physics_queries.sensor_queries = Some(queries);
         result
     }
     fn with_occluded_sensor(
@@ -647,6 +658,7 @@ impl PhysicsScene {
         action: impl FnOnce(&mut Sensor, &mut Host<'_>) -> Result<(), String>,
     ) -> Result<(), String> {
         let mut queries = self
+            .physics_queries
             .sensor_queries
             .take()
             .ok_or("sensor query owner reentered")?;
@@ -658,7 +670,7 @@ impl PhysicsScene {
                 queries: &mut queries,
             },
         );
-        self.sensor_queries = Some(queries);
+        self.physics_queries.sensor_queries = Some(queries);
         result
     }
     pub(in crate::app) fn gather_occluded_sensor(

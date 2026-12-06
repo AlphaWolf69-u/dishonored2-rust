@@ -26,7 +26,7 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
         events: &mut crate::gameplay::entity_events::EntityEvents,
     ) -> Result<(), String> {
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let mut guard = shared
             .write()
             .map_err(|_| "physics world retirement lock poisoned")?;
@@ -182,6 +182,7 @@ impl PhysicsScene {
         let mut table = Vec::with_capacity(prepared.source.physics.material_map.len());
         {
             let mut world = self
+                .physics_queries
                 .world
                 .write()
                 .map_err(|_| "level physics owner poisoned")?;

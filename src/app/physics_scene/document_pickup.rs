@@ -118,6 +118,7 @@ impl PhysicsScene {
             }
             let body = component.body().ok_or("document body absent")?;
             let world = self
+                .physics_queries
                 .world
                 .read()
                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -179,7 +180,7 @@ impl PhysicsScene {
                                 .rigid_component(handle)?
                                 .body()
                                 .ok_or("bound document body absent")?;
-                            let shared = self.world.clone();
+                            let shared = self.physics_queries.world.clone();
                             let mut guard = shared
                                 .write()
                                 .map_err(|_| "level physics query owner is poisoned")?;
@@ -200,7 +201,7 @@ impl PhysicsScene {
                     .rigid_component(handle)?
                     .body()
                     .ok_or("document body retired")?;
-                let shared = self.world.clone();
+                let shared = self.physics_queries.world.clone();
                 let mut guard = shared
                     .write()
                     .map_err(|_| "level physics query owner is poisoned")?;

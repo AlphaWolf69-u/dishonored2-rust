@@ -164,7 +164,7 @@ impl PhysicsScene {
         water: ComponentHandle,
         stopped: bool,
     ) -> Result<(), String> {
-        let shared = self.world.clone();
+        let shared = self.physics_queries.world.clone();
         let guard = shared.read().map_err(|_| "water contact world poisoned")?;
         let mut host = ContactHost {
             world: &guard.storage,

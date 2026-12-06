@@ -34,6 +34,7 @@ impl PhysicsScene {
             .body()
             .ok_or("throw motion body absent")?;
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "throw motion world poisoned")?;
@@ -99,6 +100,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         let storage = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "world-support physics owner poisoned")?;
@@ -129,6 +131,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "contact observation physics world poisoned")?;
@@ -145,7 +148,7 @@ impl PhysicsScene {
         last_hit: Option<(Option<EntityId>, ShapeHitInfo)>,
         report: &mut String,
     ) {
-        let guard = match self.world.read() {
+        let guard = match self.physics_queries.world.read() {
             Ok(guard) => guard,
             Err(_) => {
                 let _ = writeln!(report, "\nRigid diagnostics: world owner poisoned");

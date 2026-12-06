@@ -66,6 +66,7 @@ impl PhysicsScene {
             return Ok(None);
         };
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "windblast canonical world is poisoned")?;
@@ -101,6 +102,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         out.clear();
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "windblast canonical world is poisoned")?;
@@ -230,6 +232,7 @@ impl PhysicsScene {
         layers: u32,
     ) -> Result<bool, String> {
         let world = self
+            .physics_queries
             .world
             .read()
             .map_err(|_| "windblast canonical world is poisoned")?;
@@ -333,6 +336,7 @@ impl PhysicsScene {
         let result = (|| {
             scene_publication_events!(self, &mut registry, events);
             let mut world = self
+                .physics_queries
                 .world
                 .write()
                 .map_err(|_| "windblast canonical world is poisoned")?;
