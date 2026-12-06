@@ -128,6 +128,8 @@ struct LoadedClock {
     entity_publication: Option<EntityTimePublication>,
     publication_spare: Option<EntityTimePublication>,
     power_requests: TimeRequests,
+    deterministic_pacing: bool,
+    deterministic_counter: Option<i64>,
 }
 
 impl LoadedClock {
@@ -170,6 +172,17 @@ impl LoadedClock {
         // 0450d0 updates the frame estimator before running the game. 8af320
         // increments the clock's frame counter before invoking 059990.
         self.timing.update(|| self.source.microseconds())?;
+        if self.deterministic_pacing {
+            let counter = self.source.elapsed_counter()?;
+            let minimum = self.source.frequency / 120;
+            if let Some(previous) = self.deterministic_counter {
+                if counter.wrapping_sub(previous) < minimum {
+                    self.advanced = false;
+                    return Ok(());
+                }
+            }
+            self.deterministic_counter = Some(counter);
+        }
         self.clock.increment_frame_counter();
         self.advanced = self.clock.step(ClockStepInputs {
             counter_since_origin: self.source.elapsed_counter()?,
@@ -881,6 +894,9 @@ impl FromWorld for ClockRuntime {
                 entity_publication: None,
                 publication_spare: None,
                 power_requests: TimeRequests::default(),
+                deterministic_pacing: std::env::var_os("DH2_GAMEPLAY_RECORD").is_some()
+                    || std::env::var_os("DH2_GAMEPLAY_REPLAY").is_some(),
+                deterministic_counter: None,
             })
         })();
         if let Err(error) = &state {

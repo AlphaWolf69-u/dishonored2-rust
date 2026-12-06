@@ -155,6 +155,7 @@ impl GameplayReplay {
     }
 
     pub(super) fn frame_events(&mut self, sampled: Vec<ActionEvent>) -> Vec<ActionEvent> {
+        self.initialize();
         match self.mode.as_mut() {
             Some(Mode::Record { armed: false, .. }) => sampled,
             Some(Mode::Record {
