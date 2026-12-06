@@ -140,6 +140,13 @@ shadow cost. A value of `0` also selects the authored ranges.
 - `DH2_HOST_CONFIG_PATH` selects a configuration file instead of the rewrite folder's.
 - `DH2_DEBUG_DEVELOPER=1` lets a configuration set developer-only cvars, as the
   game's developer flag does.
+- `DH2_GAMEPLAY_RECORD=<path>` records bound gameplay `ActionEvent`s at fixed
+  1/120-second simulation ticks and appends a state checkpoint hash after each
+  accepted tick. The file is text (`E` input rows and `C` checkpoint rows), so it
+  can be reviewed and stored as a golden run.
+- `DH2_GAMEPLAY_REPLAY=<path>` replays that input file at the same fixed tick
+  rate and reports the first checkpoint hash mismatch. Record and replay cannot
+  be enabled together; replay does not read OS input for the simulated player.
 - `DH2_RENDER_PROFILE=1` enables rendering timing/streaming diagnostics.
 - `DH2_BENCHMARK_SECONDS` runs a fixed-camera benchmark; it disables movement
   during that measurement.

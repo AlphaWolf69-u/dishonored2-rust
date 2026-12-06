@@ -1,0 +1,311 @@
+//! Deterministic gameplay input capture, replay and state checkpoints.
+//!
+//! The recorder sits at the same boundary as the native player: it captures
+//! bound `ActionEvent`s when a simulated game tick consumes them, not raw OS
+//! messages or rendered frames. Replay therefore bypasses window timing and
+//! mouse smoothing while still exercising the ordinary player/gameplay owners.
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{BufRead, BufReader, BufWriter, Write},
+    path::PathBuf,
+};
+
+use bevy::prelude::*;
+
+use crate::gameplay::{
+    game_clock_runtime::ClockRuntime,
+    player::{controller::ActionEvent, Player},
+};
+
+#[derive(Resource, Default)]
+pub(super) struct GameplayReplay {
+    mode: Option<Mode>,
+    tick: u64,
+    checkpointed_tick: u64,
+    expected: BTreeMap<u64, [u8; 32]>,
+    mismatch: Option<String>,
+    initialized: bool,
+    reported: bool,
+}
+
+enum Mode {
+    Record {
+        writer: BufWriter<File>,
+    },
+    Replay {
+        events: BTreeMap<u64, Vec<ActionEvent>>,
+    },
+}
+
+impl GameplayReplay {
+    pub(super) fn initialize(&mut self) {
+        if self.initialized {
+            return;
+        }
+        self.initialized = true;
+        let record = std::env::var_os("DH2_GAMEPLAY_RECORD");
+        let replay = std::env::var_os("DH2_GAMEPLAY_REPLAY");
+        if record.is_some() && replay.is_some() {
+            self.mismatch = Some("record and replay cannot both be enabled".into());
+            return;
+        }
+        if let Some(path) = record {
+            match Self::record(PathBuf::from(path)) {
+                Ok(writer) => self.mode = Some(Mode::Record { writer }),
+                Err(error) => self.mismatch = Some(error),
+            }
+        } else if let Some(path) = replay {
+            match Self::replay(PathBuf::from(path)) {
+                Ok((events, expected)) => {
+                    self.expected = expected;
+                    self.mode = Some(Mode::Replay { events });
+                }
+                Err(error) => self.mismatch = Some(error),
+            }
+        }
+    }
+
+    fn record(path: PathBuf) -> Result<BufWriter<File>, String> {
+        let file = File::create(&path)
+            .map_err(|error| format!("gameplay record create {}: {error}", path.display()))?;
+        let mut writer = BufWriter::new(file);
+        writeln!(writer, "DH2_GAMEPLAY_REPLAY 1")
+            .and_then(|_| writeln!(writer, "fixed_step_bits={:08x}", (1.0f32 / 120.0).to_bits()))
+            .and_then(|_| writer.flush())
+            .map_err(|error| format!("gameplay record header {}: {error}", path.display()))?;
+        eprintln!("GAMEPLAY_REPLAY_RECORD path={}", path.display());
+        Ok(writer)
+    }
+
+    fn replay(
+        path: PathBuf,
+    ) -> Result<(BTreeMap<u64, Vec<ActionEvent>>, BTreeMap<u64, [u8; 32]>), String> {
+        let file = File::open(&path)
+            .map_err(|error| format!("gameplay replay open {}: {error}", path.display()))?;
+        let mut events = BTreeMap::<u64, Vec<ActionEvent>>::new();
+        let mut expected = BTreeMap::<u64, [u8; 32]>::new();
+        for (line_number, line) in BufReader::new(file).lines().enumerate() {
+            let line = line.map_err(|error| {
+                format!("gameplay replay read line {}: {error}", line_number + 1)
+            })?;
+            let fields: Vec<_> = line.split_whitespace().collect();
+            if fields.is_empty() || fields[0].starts_with('#') || fields[0].starts_with("DH2_") {
+                continue;
+            }
+            match fields[0] {
+                "E" if fields.len() == 7 => {
+                    let tick = parse_u64(fields[1], line_number)?;
+                    let event = ActionEvent {
+                        action: parse_i32(fields[2], line_number)?,
+                        key: parse_u32(fields[3], line_number)?,
+                        flags: parse_u32(fields[4], line_number)?,
+                        value: [
+                            f32::from_bits(parse_hex_u32(fields[5], line_number)?),
+                            f32::from_bits(parse_hex_u32(fields[6], line_number)?),
+                        ],
+                    };
+                    events.entry(tick).or_default().push(event);
+                }
+                "C" if fields.len() == 3 => {
+                    let tick = parse_u64(fields[1], line_number)?;
+                    expected.insert(tick, parse_hash(fields[2], line_number)?);
+                }
+                _ => {
+                    return Err(format!(
+                        "gameplay replay malformed line {}",
+                        line_number + 1
+                    ));
+                }
+            }
+        }
+        eprintln!(
+            "GAMEPLAY_REPLAY_PLAY path={} ticks={} checkpoints={}",
+            path.display(),
+            events.keys().max().copied().unwrap_or(0),
+            expected.len()
+        );
+        Ok((events, expected))
+    }
+
+    pub(super) fn frame_events(&mut self, sampled: Vec<ActionEvent>) -> Vec<ActionEvent> {
+        self.tick = self.tick.wrapping_add(1);
+        match self.mode.as_mut() {
+            Some(Mode::Record { writer }) => {
+                for event in &sampled {
+                    if let Err(error) = writeln!(
+                        writer,
+                        "E {} {} {} {} {:08x} {:08x}",
+                        self.tick,
+                        event.action,
+                        event.key,
+                        event.flags,
+                        event.value[0].to_bits(),
+                        event.value[1].to_bits(),
+                    ) {
+                        self.mismatch
+                            .get_or_insert_with(|| format!("gameplay record write: {error}"));
+                    }
+                }
+                let _ = writer.flush();
+                sampled
+            }
+            Some(Mode::Replay { events }) => events.remove(&self.tick).unwrap_or_default(),
+            None => sampled,
+        }
+    }
+
+    pub(super) fn checkpoint(&mut self, player: &Player, melee: Option<&super::melee::Melee>) {
+        if self.tick == 0 || self.tick == self.checkpointed_tick {
+            return;
+        }
+        self.checkpointed_tick = self.tick;
+        let hash = state_hash(self.tick, player, melee);
+        match self.mode.as_mut() {
+            Some(Mode::Record { writer }) => {
+                if let Err(error) = writeln!(writer, "C {} {}", self.tick, hex_hash(&hash)) {
+                    self.mismatch
+                        .get_or_insert_with(|| format!("gameplay checkpoint write: {error}"));
+                }
+                let _ = writer.flush();
+            }
+            Some(Mode::Replay { .. }) => {
+                if let Some(expected) = self.expected.get(&self.tick) {
+                    if expected != &hash {
+                        let message = format!(
+                            "gameplay replay mismatch tick={} expected={} actual={}",
+                            self.tick,
+                            hex_hash(expected),
+                            hex_hash(&hash)
+                        );
+                        if self.mismatch.is_none() {
+                            eprintln!("GAMEPLAY_REPLAY_MISMATCH {message}");
+                            self.mismatch = Some(message);
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+        if self
+            .mode
+            .as_ref()
+            .is_some_and(|mode| matches!(mode, Mode::Replay { .. }))
+            && self.mismatch.is_none()
+            && !self.reported
+            && self
+                .expected
+                .keys()
+                .next_back()
+                .is_some_and(|last| self.tick >= *last)
+        {
+            let events_done = self
+                .mode
+                .as_ref()
+                .is_some_and(|mode| matches!(mode, Mode::Replay { events } if events.is_empty()));
+            if events_done {
+                self.reported = true;
+                eprintln!("GAMEPLAY_REPLAY_PASS checkpoints={}", self.expected.len());
+            }
+        }
+    }
+}
+
+pub(super) fn initialize(mut replay: ResMut<GameplayReplay>) {
+    replay.initialize();
+}
+
+pub(super) fn checkpoint(
+    clock: Res<ClockRuntime>,
+    mut replay: ResMut<GameplayReplay>,
+    player: Option<Res<super::player::PlayerState>>,
+    melee: Option<Res<super::melee::Melee>>,
+) {
+    if !clock.advanced() {
+        return;
+    }
+    let Some(state) = player else {
+        return;
+    };
+    let Some(player) = state.player.as_ref() else {
+        return;
+    };
+    replay.checkpoint(player, melee.as_deref());
+}
+
+fn state_hash(tick: u64, player: &Player, melee: Option<&super::melee::Melee>) -> [u8; 32] {
+    let mut hash = blake3::Hasher::new();
+    hash.update(&tick.to_le_bytes());
+    for value in player
+        .feet()
+        .to_array()
+        .into_iter()
+        .chain(player.velocity().to_array())
+    {
+        hash.update(&value.to_bits().to_le_bytes());
+    }
+    for state in player.active_player_states() {
+        hash.update(&state.0.to_le_bytes());
+    }
+    hash.update(&player.health().to_bits().to_le_bytes());
+    hash.update(&player.mana().to_bits().to_le_bytes());
+    if let Some((entity, hit)) = melee.and_then(|owner| owner.diagnostic_last_contact()) {
+        hash.update(&[1]);
+        hash.update(&entity.map(|id| id.raw()).unwrap_or(u64::MAX).to_le_bytes());
+        hash.update(&hit.body_id.unwrap_or(u32::MAX).to_le_bytes());
+        hash.update(&hit.material_id.to_le_bytes());
+        hash.update(&hit.shape_key.to_le_bytes());
+        hash.update(&hit.filter_info.to_le_bytes());
+        hash.update(&hit.user_data.to_le_bytes());
+    } else {
+        hash.update(&[0]);
+    }
+    *hash.finalize().as_bytes()
+}
+
+fn hex_hash(hash: &[u8; 32]) -> String {
+    let mut output = String::with_capacity(64);
+    for byte in hash {
+        use std::fmt::Write;
+        let _ = write!(output, "{byte:02x}");
+    }
+    output
+}
+
+fn parse_u64(value: &str, line: usize) -> Result<u64, String> {
+    value
+        .parse()
+        .map_err(|_| format!("gameplay replay invalid integer at line {}", line + 1))
+}
+fn parse_i32(value: &str, line: usize) -> Result<i32, String> {
+    value
+        .parse()
+        .map_err(|_| format!("gameplay replay invalid action at line {}", line + 1))
+}
+fn parse_u32(value: &str, line: usize) -> Result<u32, String> {
+    value
+        .parse()
+        .map_err(|_| format!("gameplay replay invalid key/flags at line {}", line + 1))
+}
+fn parse_hex_u32(value: &str, line: usize) -> Result<u32, String> {
+    u32::from_str_radix(value, 16)
+        .map_err(|_| format!("gameplay replay invalid float bits at line {}", line + 1))
+}
+fn parse_hash(value: &str, line: usize) -> Result<[u8; 32], String> {
+    if value.len() != 64 {
+        return Err(format!(
+            "gameplay replay invalid checkpoint hash at line {}",
+            line + 1
+        ));
+    }
+    let mut hash = [0; 32];
+    for (index, byte) in hash.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).map_err(|_| {
+            format!(
+                "gameplay replay invalid checkpoint hash at line {}",
+                line + 1
+            )
+        })?;
+    }
+    Ok(hash)
+}

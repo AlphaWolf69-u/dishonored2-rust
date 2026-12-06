@@ -1386,6 +1386,7 @@ pub(super) fn update_player(
         ResMut<super::audio::ContactSources>,
         Option<Res<crate::frame_profile::CpuFrameProfile>>,
         Option<Res<super::state::BenchmarkRunning>>,
+        ResMut<super::gameplay_replay::GameplayReplay>,
     ),
     water: Res<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>,
     swimming_surface: Res<crate::rendering::bevy_backend::water_scene::SwimmingSurfaceMailbox>,
@@ -1394,8 +1395,16 @@ pub(super) fn update_player(
     mut actions: Option<ResMut<super::player_actions::PlayerActions>>,
     logic: Option<Res<crate::gameplay::game_logic::GameLogic>>,
 ) -> Result<(), bevy::ecs::error::BevyError> {
-    let (mut walk, query_scratch, scene, mut simulation, mut contact_sources, profile, running) =
-        query;
+    let (
+        mut walk,
+        query_scratch,
+        scene,
+        mut simulation,
+        mut contact_sources,
+        profile,
+        running,
+        mut replay,
+    ) = query;
     let _span = profile
         .as_ref()
         .map(|p| p.measure(crate::frame_profile::PLAYER_UPDATE));
@@ -1459,6 +1468,7 @@ pub(super) fn update_player(
             let frame_delta = game_clock.delta(0).unwrap_or(0.0);
             player.set_entity_event_time(game_clock.time(2).expect("five clock groups"));
             let mut events = std::mem::take(&mut input.events);
+            events = replay.frame_events(events);
             if walking && walk_started {
                 events.extend(walk.steer(player, dt));
                 if let Some(inventory) = inventory.as_deref_mut() {

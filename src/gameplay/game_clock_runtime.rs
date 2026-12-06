@@ -842,7 +842,18 @@ impl ClockRuntime {
 impl FromWorld for ClockRuntime {
     fn from_world(_: &mut World) -> Self {
         let state = (|| {
-            let (path, controls) = game_settings::read_game_clock_controls()?;
+            let (path, mut controls) = game_settings::read_game_clock_controls()?;
+            if std::env::var_os("DH2_GAMEPLAY_RECORD").is_some()
+                || std::env::var_os("DH2_GAMEPLAY_REPLAY").is_some()
+            {
+                // Replay owns the simulation cadence. The native clock still
+                // advances and publishes its normal five groups, but every
+                // simulated frame uses the authored 1/120-second step.
+                controls.force_fixed_step = 1;
+                controls.physics_step_tolerance = 0.0;
+                controls.limit_step_variation = 0;
+                info!("Gameplay replay fixed-step mode enabled");
+            }
             let source = PerformanceCounter::new()?;
             let mut clock = GameClock::from_bytes([0; game_clock::STATE_SIZE]);
             clock.initialize(); // Opaque owned padding is not given field meanings.

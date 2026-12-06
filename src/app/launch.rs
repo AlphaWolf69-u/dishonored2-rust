@@ -461,6 +461,7 @@ pub(super) fn build(
         .add_systems(PostUpdate, super::eye_caustics::bind)
         .add_systems(PostUpdate, super::oit_parameters::refresh)
         .add_plugins(game_clock_runtime::ClockRuntimePlugin)
+        .init_resource::<super::gameplay_replay::GameplayReplay>()
         .add_plugins(shadow_pass::ShadowScenePlugin)
         .add_plugins(screen_shadow_pass::ScreenShadowScenePlugin)
         .add_plugins(coarse_depth::CoarseDepthPlugin)
@@ -495,6 +496,7 @@ pub(super) fn build(
             )
                 .chain(),
         )
+        .add_systems(Startup, super::gameplay_replay::initialize)
         .add_systems(
             Update,
             (
@@ -584,6 +586,7 @@ pub(super) fn build(
                         //behind loading and while paused; the canonical entity delta
                         //inside this owner gates the gameplay contact/submit phase.
                         gameplay_system(super::melee::update),
+                        super::gameplay_replay::checkpoint,
                     )
                         .chain(),
                 )

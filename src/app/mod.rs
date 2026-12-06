@@ -202,6 +202,7 @@ mod equipment_identity;
 mod far_reach;
 mod flash_surface_movie;
 mod flash_surfaces;
+mod gameplay_replay;
 mod grenade_cooking;
 mod heart;
 mod heart_context;
