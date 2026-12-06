@@ -25,14 +25,10 @@ pub(super) fn observe_exit_progress(world: &World) -> Option<ExitProgress> {
     session_exit::progress(world)
 }
 
-static REQUESTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
-static REQUEST_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// Host entry for a map command/menu selection. The same application owns
 /// both worlds; invalid requests leave the current world running.
 pub fn request_level(name: impl Into<String>) {
-    REQUESTS.lock().unwrap().push_back(name.into());
-    REQUEST_PENDING.store(true, std::sync::atomic::Ordering::Release);
+    super::level_coordinator::enqueue_external(name);
 }
 
 #[derive(Default)]
@@ -473,13 +469,7 @@ fn acquire(world: &mut World) {
     let current = world.resource::<Acquisition>();
     if current.finished && !current.debug_sequence_active {
         let mut coordinator = world.resource_mut::<super::level_coordinator::LevelCoordinator>();
-        if REQUEST_PENDING.load(std::sync::atomic::Ordering::Acquire) {
-            let mut requests = REQUESTS.lock().unwrap();
-            while let Some(request) = requests.pop_front() {
-                coordinator.enqueue(request);
-            }
-            REQUEST_PENDING.store(false, std::sync::atomic::Ordering::Release);
-        }
+        coordinator.absorb_external();
         if coordinator.pending.is_empty() {
             return;
         }

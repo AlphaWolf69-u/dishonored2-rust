@@ -1,7 +1,21 @@
 //! Level transition request and phase ownership.
-use std::collections::VecDeque;
+use std::{
+    collections::VecDeque,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+};
 
 use bevy::prelude::*;
+
+static EXTERNAL_REQUESTS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+static EXTERNAL_PENDING: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn enqueue_external(request: impl Into<String>) {
+    EXTERNAL_REQUESTS.lock().unwrap().push_back(request.into());
+    EXTERNAL_PENDING.store(true, Ordering::Release);
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -27,9 +41,14 @@ impl Default for LevelCoordinator {
 }
 
 impl LevelCoordinator {
-    pub(super) fn enqueue(&mut self, request: String) {
-        self.pending.push_back(request);
+    pub(super) fn absorb_external(&mut self) {
+        if !EXTERNAL_PENDING.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let mut requests = EXTERNAL_REQUESTS.lock().unwrap();
+        self.pending.extend(requests.drain(..));
     }
+
     pub(super) fn begin_retirement(&mut self) {
         self.phase = Phase::Retiring;
     }
