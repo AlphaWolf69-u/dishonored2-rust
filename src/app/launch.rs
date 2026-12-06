@@ -462,6 +462,7 @@ pub(super) fn build(
         .add_systems(PostUpdate, super::oit_parameters::refresh)
         .add_plugins(game_clock_runtime::ClockRuntimePlugin)
         .init_resource::<super::gameplay_replay::GameplayReplay>()
+        .init_resource::<super::level_coordinator::LevelCoordinator>()
         .add_plugins(shadow_pass::ShadowScenePlugin)
         .add_plugins(screen_shadow_pass::ScreenShadowScenePlugin)
         .add_plugins(coarse_depth::CoarseDepthPlugin)

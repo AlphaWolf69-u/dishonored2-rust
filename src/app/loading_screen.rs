@@ -471,11 +471,18 @@ fn acquire(world: &mut World) {
         return;
     }
     let current = world.resource::<Acquisition>();
-    if current.finished
-        && !current.debug_sequence_active
-        && !REQUEST_PENDING.load(std::sync::atomic::Ordering::Acquire)
-    {
-        return;
+    if current.finished && !current.debug_sequence_active {
+        let mut coordinator = world.resource_mut::<super::level_coordinator::LevelCoordinator>();
+        if REQUEST_PENDING.load(std::sync::atomic::Ordering::Acquire) {
+            let mut requests = REQUESTS.lock().unwrap();
+            while let Some(request) = requests.pop_front() {
+                coordinator.enqueue(request);
+            }
+            REQUEST_PENDING.store(false, std::sync::atomic::Ordering::Release);
+        }
+        if coordinator.pending.is_empty() {
+            return;
+        }
     }
     let Some(mut state) = world.remove_resource::<Acquisition>() else {
         return;
@@ -494,17 +501,16 @@ fn acquire(world: &mut World) {
             }
             state.played_seconds = 0.0;
         }
-        let request = if REQUEST_PENDING.load(std::sync::atomic::Ordering::Acquire) {
-            let mut requests = REQUESTS.lock().unwrap();
-            let request = requests.pop_front();
-            REQUEST_PENDING.store(!requests.is_empty(), std::sync::atomic::Ordering::Release);
-            request
-        } else {
-            None
-        };
+        let request = world
+            .resource_mut::<super::level_coordinator::LevelCoordinator>()
+            .pending
+            .pop_front();
         if let Some(request) = request {
             match LevelResources::resolve(&state.catalog, &request) {
                 Ok(level) => {
+                    world
+                        .resource_mut::<super::level_coordinator::LevelCoordinator>()
+                        .begin_retirement();
                     state.upload_budget = world
                         .resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>()
                         .max_bytes;
@@ -515,6 +521,9 @@ fn acquire(world: &mut World) {
                     state.finished = false;
                     for mut colour in world.query_filtered::<&mut BackgroundColor, With<super::loading_fade::FadeLayer>>().iter_mut(world) { colour.0 = Color::BLACK; }
                     state.next = Some(level);
+                    world
+                        .resource_mut::<super::level_coordinator::LevelCoordinator>()
+                        .begin_preparation();
                     let mut overlays = world
                         .query_filtered::<&mut Visibility, With<super::state::GameplayOverlay>>();
                     for mut visibility in overlays.iter_mut(world) {
@@ -1034,6 +1043,9 @@ fn acquire(world: &mut World) {
                     fail_initial_images(world, &error);
                 }
                 state.published = true;
+                world
+                    .resource_mut::<super::level_coordinator::LevelCoordinator>()
+                    .begin_publication();
                 if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
                     let windows: Vec<_> = world
                         .query_filtered::<Entity, With<Window>>()
@@ -1142,6 +1154,7 @@ fn finish_loading(
     mut cursors: Query<&mut bevy::window::CursorOptions>,
     mut fade: Option<ResMut<super::loading_fade::LoadingFade>>,
     mut uploads: ResMut<bevy::render::render_asset::RenderAssetBytesPerFrame>,
+    mut coordinator: ResMut<super::level_coordinator::LevelCoordinator>,
 ) {
     if state.published && state.movie.is_some() && state.continued && crate::loading::ready() {
         if let Some(fade) = fade.as_deref_mut() {
@@ -1150,6 +1163,7 @@ fn finish_loading(
         uploads.max_bytes = state.upload_budget;
         state.initial_load = false;
         state.finished = true;
+        coordinator.finish();
         state.played_seconds = 0.0;
         paused.0 = false;
         for mut cursor in &mut cursors {

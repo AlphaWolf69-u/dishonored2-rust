@@ -178,6 +178,7 @@ use performance::{benchmark_frames, finish_streaming_diagnostics, show_frame_rat
 mod audio;
 mod eye_caustics;
 mod launch;
+mod level_coordinator;
 mod level_prepare;
 mod loading_movie;
 mod loading_screen;
