@@ -41,6 +41,8 @@ mod entity_registry;
 use entity_registry::EntityRegistry;
 mod physics_queries;
 use physics_queries::PhysicsQueries;
+mod component_lifecycle;
+use component_lifecycle::ComponentLifecycle;
 #[macro_use]
 mod rigid_family;
 mod ai_cue_components;
@@ -240,16 +242,12 @@ pub(super) struct PhysicsScene {
     audio_bindings: Vec<entities::audio::AudioBinding>,
     audio_handles: Vec<ComponentHandle>,
     actors: PhysicsActorLinks,
-    registry: Option<ComponentRegistry>,
-    deferred: DeferredPhysicsState,
-    signals: PublicationSignals<usize, usize>,
+    component_lifecycle: ComponentLifecycle,
     trigger_material: u16,
     trigger_range: [i32; 2],
     area_range: [i32; 2],
     dependency_ranges: [[i32; 2]; 2],
     physics_queries: PhysicsQueries,
-    retirement: Option<lifetime::Retirement>,
-    gameplay_component_drain: Option<lifetime::Retirement>,
     ai_crew: AiCrewState,
     water: WaterState,
 }
@@ -846,23 +844,26 @@ impl PhysicsScene {
                 shared_indices: HashMap::new(),
                 declarations: HashMap::new(),
             },
-            registry: Some(ComponentRegistry::new()?),
-            deferred: DeferredPhysicsState {
-                world_flags: [0; 2],
-                component_flag: 0,
+            component_lifecycle: ComponentLifecycle {
+                registry: Some(ComponentRegistry::new()?),
+                deferred: DeferredPhysicsState {
+                    world_flags: [0; 2],
+                    component_flag: 0,
+                },
+                signals: default(),
+                retirement: None,
+                gameplay_component_drain: None,
             },
-            signals: default(),
             trigger_material,
             trigger_range,
             area_range,
             dependency_ranges,
-            retirement: None,
-            gameplay_component_drain: None,
         };
         drop(cvars);
-        startup::install_activation_observers(&mut scene.signals, owner_id);
+        startup::install_activation_observers(&mut scene.component_lifecycle.signals, owner_id);
         scene.physics_queries.queries.set_submission_allowed(true);
         let mut registry = scene
+            .component_lifecycle
             .registry
             .take()
             .ok_or("physics component registry absent")?;
@@ -1213,7 +1214,7 @@ impl PhysicsScene {
         })();
         // The registry owns the in-flight callback cursor even when startup
         // fails. Restore it before invoking the canonical release owner.
-        scene.registry = Some(registry);
+        scene.component_lifecycle.registry = Some(registry);
         let preparation = preparation
             .and_then(|()| scene.finish_point_queries())
             .and_then(|()| scene.capture_removal_components(catalog, document));

@@ -604,7 +604,7 @@ pub(in crate::app) fn update(
     let Some(mut scene) = scene else {
         return;
     };
-    if scene.retirement.is_some() {
+    if scene.component_lifecycle.retirement.is_some() {
         return;
     }
     let Some(clock) = clock else {

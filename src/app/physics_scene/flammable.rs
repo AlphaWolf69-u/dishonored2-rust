@@ -383,11 +383,15 @@ impl PhysicsScene {
             if !self.entity_is_a(live, id, b"arkNPC")? {
                 if let Some(breakable) = self.breakable_component(live, id)? {
                     let generation = self.owner(breakable)?.generation;
-                    let mut drain = self.gameplay_component_drain.take().unwrap_or_default();
+                    let mut drain = self
+                        .component_lifecycle
+                        .gameplay_component_drain
+                        .take()
+                        .unwrap_or_default();
                     let result = super::lifetime::request_component_release(
                         world, self, live, events, breakable, generation, &mut drain,
                     );
-                    self.gameplay_component_drain = Some(drain);
+                    self.component_lifecycle.gameplay_component_drain = Some(drain);
                     result?;
                     self.ignitions.rotate_left(1);
                     continue;
@@ -539,7 +543,7 @@ pub(in crate::app) fn update(world: &mut World) -> Result<(), String> {
         .and_then(|clock| clock.clock().ok().and_then(|clock| clock.delta(3)))
         .unwrap_or(0.0);
     if world.get_resource::<PhysicsScene>().is_none_or(|scene| {
-        scene.retirement.is_some()
+        scene.component_lifecycle.retirement.is_some()
             || (scene.ignitions.is_empty()
                 && !scene
                     .flammables

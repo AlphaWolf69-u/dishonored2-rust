@@ -393,6 +393,7 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("Timers component registry borrowed")?;
@@ -407,7 +408,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 }

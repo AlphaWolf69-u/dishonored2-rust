@@ -246,6 +246,7 @@ impl PhysicsScene {
             .map_err(|_| "animated collision world poisoned")?;
         let query = &mut *guard;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("animated collision registry absent")?;
@@ -297,7 +298,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 }

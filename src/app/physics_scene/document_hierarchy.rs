@@ -371,7 +371,11 @@ impl PhysicsScene {
         live: &LiveEntities,
         entity_events: &mut crate::gameplay::entity_events::EntityEvents,
     ) -> Result<(), String> {
-        let mut registry = self.registry.take().ok_or("bound rigid registry absent")?;
+        let mut registry = self
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("bound rigid registry absent")?;
         let result = (|| {
             let mut simulated = hashbrown::HashSet::new();
             self.visit_constraints(live, |constraint| {
@@ -426,7 +430,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 
@@ -756,6 +760,7 @@ impl PhysicsScene {
             .reference_actor
             == Some(handle);
         let retained = self
+            .component_lifecycle
             .retirement
             .as_ref()
             .is_some_and(|retirement| retirement.retained_actors.contains(&(handle, generation)));
@@ -980,7 +985,9 @@ pub(in crate::app) fn update_bound_renders(
     let Some(mut scene) = scene else {
         return;
     };
-    if scene.retirement.is_some() || scene.document_hierarchy.bindings.is_empty() {
+    if scene.component_lifecycle.retirement.is_some()
+        || scene.document_hierarchy.bindings.is_empty()
+    {
         return;
     }
     let result = (|| {

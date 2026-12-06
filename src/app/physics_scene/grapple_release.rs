@@ -274,7 +274,11 @@ impl PhysicsScene {
                 if cursor.converting_body.is_some()
                     || (keyframed && self.entity_registry.entities[index].entity_flags & 0x80 == 0)
                 {
-                    let mut registry = self.registry.take().ok_or("Far Reach registry absent")?;
+                    let mut registry = self
+                        .component_lifecycle
+                        .registry
+                        .take()
+                        .ok_or("Far Reach registry absent")?;
                     //The canonical publication owns a resumable mode cursor;
                     //the body flags can already change before its last ACK.
                     cursor.converting_body = Some(body);
@@ -286,7 +290,7 @@ impl PhysicsScene {
                             body,
                         )
                     };
-                    self.registry = Some(registry);
+                    self.component_lifecycle.registry = Some(registry);
                     changed?;
                     self.rigid_component_mut(checked.handle)?.start_behavior = Some(2);
                     cursor.converting_body = None;

@@ -38,6 +38,7 @@ impl PhysicsScene {
             .map(|&word| ComponentHandle::from_packed(word))
             .collect::<Result<Vec<_>, _>>()?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("entity Enable/Disable registry borrowed")?;
@@ -114,7 +115,7 @@ impl PhysicsScene {
             //or flag-only component stand-in acknowledges an Enable/Disable.
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         if result.is_err() {
             //A failed synchronous host callback retains its registry cursor.
             //Keep the public enabled predicate pending so the accepted source

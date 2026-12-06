@@ -370,9 +370,13 @@ impl CarryHost<'_> {
         let mut pose = self.frame(target)?;
         pose.position = position.to_array();
         let scene = &mut *self.scene;
-        let mut registry = scene.registry.take().ok_or("carry move registry absent")?;
+        let mut registry = scene
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("carry move registry absent")?;
         let result = scene.publish_entity_pose_in_registry(index, pose, &mut registry);
-        scene.registry = Some(registry);
+        scene.component_lifecycle.registry = Some(registry);
         result
     }
     fn release_body(
@@ -538,7 +542,11 @@ impl CarryHost<'_> {
             .body()
             .ok_or("carry body's lifetime ended before release")?;
         let scene = &mut *self.scene;
-        let mut registry = scene.registry.take().ok_or("carry registry absent")?;
+        let mut registry = scene
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("carry registry absent")?;
         let result = (|| {
             let shared = scene.physics_queries.world.clone();
             let mut world = shared.write().map_err(|_| "carry world is poisoned")?;
@@ -548,7 +556,7 @@ impl CarryHost<'_> {
                 .storage
                 .set_body_filter(&mut world.geometry, &mut publication, body, filter)
         })();
-        scene.registry = Some(registry);
+        scene.component_lifecycle.registry = Some(registry);
         result
     }
     /// 83c860 casts the retained physical shape using the actual camera axis.

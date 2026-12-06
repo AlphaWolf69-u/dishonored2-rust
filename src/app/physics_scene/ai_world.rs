@@ -160,6 +160,7 @@ impl PhysicsScene {
         live: &LiveEntities,
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("AI danger update registry is borrowed")?;
@@ -187,7 +188,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 }

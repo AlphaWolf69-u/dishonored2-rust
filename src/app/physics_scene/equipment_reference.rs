@@ -128,6 +128,7 @@ impl PhysicsScene {
             index
         };
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("equipment reference registry borrowed")?;
@@ -135,7 +136,7 @@ impl PhysicsScene {
             self.reference_actor(index, &mut registry)?;
             self.run_runtime_startup_with_registry(live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 

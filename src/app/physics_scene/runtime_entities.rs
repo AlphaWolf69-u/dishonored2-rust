@@ -37,11 +37,12 @@ impl PhysicsScene {
         callback: impl FnOnce(&mut Self, &mut ComponentRegistry) -> Result<R, String>,
     ) -> Result<R, String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("runtime component registry borrowed")?;
         let result = callback(self, &mut registry);
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn bind_animation_effect(
@@ -137,6 +138,7 @@ impl PhysicsScene {
             .map(|&packed| ComponentHandle::from_packed(packed))
             .collect::<Result<Vec<_>, _>>()?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("runtime birth registry borrowed")?;
@@ -164,7 +166,7 @@ impl PhysicsScene {
             }
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn mark_movable_picked_up(
@@ -298,6 +300,7 @@ impl PhysicsScene {
             .get(&plan.actor)
             .ok_or("SoundVolumeControl actual parent absent")?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("SoundVolumeControl registry borrowed")?;
@@ -347,7 +350,7 @@ impl PhysicsScene {
             }
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     ///Stage only typed bindings in the CPU preparation worker. Their actual
@@ -448,6 +451,7 @@ impl PhysicsScene {
             .components
             .start_deferred = self.entity_registry.entities[index].entity_flags & 0x100 != 0;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("placed Breakable registry borrowed")?;
@@ -486,7 +490,7 @@ impl PhysicsScene {
             }
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn publish_runtime_resources(
@@ -563,7 +567,7 @@ impl PhysicsScene {
         supplied_registry: bool,
         removal_certified: bool,
     ) -> Result<EntityId, String> {
-        if self.registry.is_none() && !supplied_registry {
+        if self.component_lifecycle.registry.is_none() && !supplied_registry {
             return Err("runtime entity factory registry is borrowed".into());
         }
         if scale.iter().any(|value| !value.is_finite()) {
@@ -668,6 +672,7 @@ impl PhysicsScene {
         model_changed: bool,
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("runtime component registry is borrowed")?;
@@ -687,7 +692,7 @@ impl PhysicsScene {
             &mut registry,
             true,
         );
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     ///Component Initialize may register children into its current source
@@ -1302,6 +1307,7 @@ impl PhysicsScene {
             .disabled_component_creation_owner()
             .map(|(handle, _)| handle);
         let entered = creation.or(self
+            .component_lifecycle
             .registry
             .as_ref()
             .ok_or("runtime startup registry borrowed")?

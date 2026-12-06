@@ -178,6 +178,7 @@ impl PhysicsScene {
             None
         };
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("GrappleCatch registry borrowed")?;
@@ -207,7 +208,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     ///76ec20(false), before native49/50 binds the actual same Pickable.
@@ -226,7 +227,8 @@ impl PhysicsScene {
             .get_mut(reference.handle.slot)
             .ok_or("held Loot Pickable absent")?;
         if component.interaction_flags & 4 != 0 {
-            self.registry
+            self.component_lifecycle
+                .registry
                 .as_mut()
                 .ok_or("held Loot registry borrowed")?
                 .pause_update_flags(reference.handle, &mut component.owner.flags)?;

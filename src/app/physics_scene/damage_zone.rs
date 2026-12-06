@@ -21,7 +21,7 @@ fn random(world: &mut World, min: f32, max: f32) -> Result<f32, String> {
 }
 impl PhysicsScene {
     pub(in crate::app) fn damage_zone_callbacks_pending(&self, gather: bool, marker: i32) -> bool {
-        if self.retirement.is_some() {
+        if self.component_lifecycle.retirement.is_some() {
             return false;
         }
         self.damage_zones.roster.indices[..self.damage_zones.roster.sorted_start as usize]

@@ -55,8 +55,8 @@ macro_rules! scene_publication_events {
         let mut $events = ComponentPublicationEvents { components: TriggerComponentStore {
             trigger_class: $scene.entity_registry.classes[0], water_class: $scene.entity_registry.classes[1],
             triggers: &mut $scene.triggers, waters: &mut $scene.water.waters,
-            actors: &mut $scene.actors, deferred: &mut $scene.deferred },
-            signals: &mut $scene.signals,
+            actors: &mut $scene.actors, deferred: &mut $scene.component_lifecycle.deferred },
+            signals: &mut $scene.component_lifecycle.signals,
             dispatch: |signal: &mut crate::gameplay::signal::Signal<usize, usize>,
                 subscriber: usize, callback: usize,
                 owners: crate::gameplay::body_activation::ActivationOwners<'_>,

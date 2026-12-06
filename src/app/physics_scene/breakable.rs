@@ -869,6 +869,7 @@ impl PhysicsScene {
         // speaker and its debris exactly where they were, including rotation.
         self.snapshot_breakable_dynamic_frames(live, id)?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("Breakable Stop registry absent")?;
@@ -881,7 +882,7 @@ impl PhysicsScene {
                 events,
             },
         );
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     ///87c3d0/87c2a0/87c280 before87caa0: copy the actual owner pose and both
@@ -972,6 +973,7 @@ impl PhysicsScene {
             .map(|&packed| ComponentHandle::from_packed(packed))
             .collect::<Result<_, _>>()?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("Breakable release registry absent")?;
@@ -1012,7 +1014,7 @@ impl PhysicsScene {
             }
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result?;
         if self.document_rigid(index)?.is_some() {
             self.publish_rigid_motion(live, child, frame, velocities[0], velocities[1])?;

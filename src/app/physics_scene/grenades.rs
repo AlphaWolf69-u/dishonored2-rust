@@ -613,6 +613,7 @@ impl PhysicsScene {
             return Ok(());
         }
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("Grenade update registry borrowed")?;
@@ -621,7 +622,7 @@ impl PhysicsScene {
         } else {
             registry.resume_updates(handle, self)
         };
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn grenade_arm(
@@ -749,6 +750,7 @@ impl PhysicsScene {
             (*scheduling).clone(),
         )?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("held Grenade component registry borrowed")?;
@@ -787,7 +789,7 @@ impl PhysicsScene {
                 Some(Arc::downgrade(weapon));
             Ok(checked)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn grenade_transfer(
@@ -1144,6 +1146,7 @@ impl PhysicsScene {
                         })?
                     {
                         let mut registry = self
+                            .component_lifecycle
                             .registry
                             .take()
                             .ok_or("Grenade Pickable Stop registry borrowed")?;
@@ -1156,7 +1159,7 @@ impl PhysicsScene {
                                 events,
                             },
                         );
-                        self.registry = Some(registry);
+                        self.component_lifecycle.registry = Some(registry);
                         result?;
                     }
                 }
@@ -1494,7 +1497,11 @@ impl PhysicsScene {
         if component.interaction_flags & 2 != 0 || hold != after_hit {
             return Ok(());
         }
-        let mut state = self.gameplay_component_drain.take().unwrap_or_default();
+        let mut state = self
+            .component_lifecycle
+            .gameplay_component_drain
+            .take()
+            .unwrap_or_default();
         let result = super::lifetime::request_component_release(
             world,
             self,
@@ -1504,7 +1511,7 @@ impl PhysicsScene {
             checked.generation,
             &mut state,
         );
-        self.gameplay_component_drain = Some(state);
+        self.component_lifecycle.gameplay_component_drain = Some(state);
         result?;
         self.grenades.get_mut(handle.slot).unwrap().pickable = None;
         Ok(())
@@ -1581,6 +1588,7 @@ fn run(world: &mut World, advance: bool, after_actors: bool) -> Result<(), Strin
                         //Concrete Crew callbacks need these actual borrowed
                         //owners; a base-only Scene callback is insufficient.
                         let mut registry = scene
+                            .component_lifecycle
                             .registry
                             .take()
                             .ok_or("AI stage component registry borrowed")?;
@@ -1592,7 +1600,7 @@ fn run(world: &mut World, advance: bool, after_actors: bool) -> Result<(), Strin
                                 events: &mut events,
                             },
                         );
-                        scene.registry = Some(registry);
+                        scene.component_lifecycle.registry = Some(registry);
                         result?;
                     }
                     //Dynamic SearchSpot's update_mask1 is actual stage0;

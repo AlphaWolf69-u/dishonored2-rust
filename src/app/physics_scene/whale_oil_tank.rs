@@ -422,11 +422,12 @@ fn run(world: &mut bevy::prelude::World, advance: bool) -> Result<(), String> {
                 let marker = clock.clock().map_err(str::to_owned)?.frame_marker();
                 let advance = advance && clock.advanced();
                 let mut registry = scene
+                    .component_lifecycle
                     .registry
                     .take()
                     .ok_or("WhaleOilTank callback registry borrowed")?;
                 let accepted = scene.finish_whale_oil_tank_ejections(world, &live, &mut registry);
-                scene.registry = Some(registry);
+                scene.component_lifecycle.registry = Some(registry);
                 accepted?;
                 let mut pending = false;
                 for cursor in 0..scene.whale_oil_tanks.allocated_count() {
@@ -656,6 +657,7 @@ impl PhysicsScene {
         plans: &mut [Prepared],
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("WhaleOilTank admission registry borrowed")?;
@@ -696,7 +698,7 @@ impl PhysicsScene {
             }
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 }

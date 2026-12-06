@@ -281,6 +281,7 @@ impl PhysicsScene {
         let shared = self.physics_queries.world.clone();
         let commands = &mut self.body_commands;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("physics command registry is absent")?;
@@ -294,7 +295,7 @@ impl PhysicsScene {
                 .storage
                 .dispatch_body_commands(&mut world.geometry, &mut events, commands)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 
@@ -303,6 +304,7 @@ impl PhysicsScene {
     pub(super) fn drain_activation_commands(&mut self, cursor: &mut usize) -> Result<(), String> {
         let shared = self.physics_queries.world.clone();
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("physics notification registry is absent")?;
@@ -330,7 +332,7 @@ impl PhysicsScene {
             storage.deactivation.body_commands.clear();
             Ok::<_, String>(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result?;
         *cursor = 0;
         Ok(())
@@ -591,6 +593,7 @@ impl PhysicsScene {
                         if change.stage == 0 {
                             if change.wake {
                                 let mut registry = self
+                                    .component_lifecycle
                                     .registry
                                     .take()
                                     .ok_or("physics activation registry is absent")?;
@@ -607,7 +610,7 @@ impl PhysicsScene {
                                         change.body,
                                     )
                                 })();
-                                self.registry = Some(registry);
+                                self.component_lifecycle.registry = Some(registry);
                                 result?;
                             }
                             change.stage = 1;
@@ -618,6 +621,7 @@ impl PhysicsScene {
                             .requested_linear[3] = f32::from_bits(change.flags);
                         if change.stage == 1 {
                             let mut registry = self
+                                .component_lifecycle
                                 .registry
                                 .take()
                                 .ok_or("physics velocity registry is absent")?;
@@ -637,7 +641,7 @@ impl PhysicsScene {
                                     0,
                                 )
                             })();
-                            self.registry = Some(registry);
+                            self.component_lifecycle.registry = Some(registry);
                             result?;
                             change.stage = 2;
                         }
@@ -665,6 +669,7 @@ impl PhysicsScene {
                 Phase::Solve => {
                     let shared = self.physics_queries.world.clone();
                     let mut registry = self
+                        .component_lifecycle
                         .registry
                         .take()
                         .ok_or("physics solve registry is absent")?;
@@ -684,7 +689,7 @@ impl PhysicsScene {
                         }
                         Ok::<_, String>(true)
                     })();
-                    self.registry = Some(registry);
+                    self.component_lifecycle.registry = Some(registry);
                     if !result? {
                         frame.cursor = 0;
                         frame.side_cursor = 0;
@@ -851,7 +856,7 @@ pub(in crate::app) fn update(
     let Some(mut scene) = scene else {
         return;
     };
-    if scene.retirement.is_some() {
+    if scene.component_lifecycle.retirement.is_some() {
         return;
     }
     let result = (|| {

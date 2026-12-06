@@ -880,9 +880,13 @@ impl PhysicsScene {
             .rigid_component(handle)?
             .body()
             .ok_or("projectile body absent")?;
-        let mut registry = self.registry.take().ok_or("projectile registry absent")?;
+        let mut registry = self
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("projectile registry absent")?;
         let result = self.publish_entity_pose_in_registry(index, frame, &mut registry);
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result?;
         self.queue_rigid_velocity(
             body,
@@ -900,11 +904,12 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("binding component registry is absent")?;
         let result = self.bind_entity_in_registry(live, child, parent, pose, events, &mut registry);
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(super) fn bind_entity_in_registry(
@@ -1156,6 +1161,7 @@ impl PhysicsScene {
             .ok_or("graph rigid body is stale")?
             .flags;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("graph body mode registry absent")?;
@@ -1205,7 +1211,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 
@@ -1280,7 +1286,11 @@ impl PhysicsScene {
             return Ok(());
         }
         //8762d0/727450 restores the actual body mode before topology disappears.
-        let mut registry = self.registry.take().ok_or("unbind registry is absent")?;
+        let mut registry = self
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("unbind registry is absent")?;
         let restore = (|| {
             self.entity_registry.entities[index].entity_flags &= !0x80;
             if let Some(handle) = self.document_rigid(index)? {
@@ -1328,7 +1338,7 @@ impl PhysicsScene {
             }
             self.detach_document(live, index)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         restore?;
         events.post(Event {
             id: 0x125,
@@ -1566,6 +1576,7 @@ impl PhysicsScene {
     ) -> Result<(), String> {
         let handle = self.throwable_handle(live, id)?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("Throwable Start registry is absent")?;
@@ -1590,7 +1601,7 @@ impl PhysicsScene {
                 events,
             })
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     ///4c6b70's non-skeletal branch: the actual collision payload identifies
@@ -1660,7 +1671,11 @@ impl PhysicsScene {
                 phase: StickPhase::Quality,
             });
         }
-        let mut registry = self.registry.take().ok_or("stick registry absent")?;
+        let mut registry = self
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("stick registry absent")?;
         let result: Result<(), String> = (|| {
             let phase = self
                 .rigid_component(handle)?
@@ -1752,7 +1767,7 @@ impl PhysicsScene {
             }
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result?;
         if self
             .rigid_component(handle)?

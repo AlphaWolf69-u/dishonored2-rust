@@ -330,6 +330,7 @@ impl PhysicsScene {
         }
         let body = component.body().ok_or("windblast rigid body is absent")?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("windblast component registry is absent")?;
@@ -350,7 +351,7 @@ impl PhysicsScene {
                 .storage
                 .apply_body_impulse(&mut world.geometry, &mut events, body, impulse, point)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 }

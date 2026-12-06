@@ -237,7 +237,7 @@ impl sensor::Host for Host<'_> {
         self.queries
             .slots
             .get_or_insert_with(CollisionQueries::default)
-            .submit(request, self.scene.registry.is_some())
+            .submit(request, self.scene.component_lifecycle.registry.is_some())
             .map_err(|e| e.to_string())
     }
     fn take_completed(&mut self, id: &mut QueryId, hits: &mut Vec<Hit>) -> Result<bool, String> {
@@ -569,7 +569,7 @@ impl PhysicsScene {
             .ok_or("sensor query owner reentered")?
             .slots
             .get_or_insert_with(CollisionQueries::default)
-            .submit(request, self.registry.is_some())
+            .submit(request, self.component_lifecycle.registry.is_some())
             .map_err(|error| error.to_string())
     }
     pub(in crate::app) fn take_sensor_query(

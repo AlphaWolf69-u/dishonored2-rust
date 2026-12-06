@@ -469,7 +469,10 @@ pub(in crate::app) fn player_overlaps(
     else {
         return Ok(());
     };
-    if scene.retirement.is_some() || !clock.advanced() || !fx.has_trigger_subscribers() {
+    if scene.component_lifecycle.retirement.is_some()
+        || !clock.advanced()
+        || !fx.has_trigger_subscribers()
+    {
         return Ok(());
     }
     let Some(player) = player.player.as_ref() else {

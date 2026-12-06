@@ -565,6 +565,7 @@ impl PhysicsScene {
             .ok_or("static Usable clock absent")?
             .clock()?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("static Usable registry absent")?;
@@ -612,7 +613,7 @@ impl PhysicsScene {
             self.static_usable_updates_pending = pending;
             Ok(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn write_static_usable_diagnostics(

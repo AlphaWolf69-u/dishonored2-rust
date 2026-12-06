@@ -157,7 +157,11 @@ impl PhysicsScene {
             )?;
             self.begin_grenade_pickup(live, self.entity_registry.entities[index].shared)?;
         }
-        let mut registry = self.registry.take().ok_or("document registry absent")?;
+        let mut registry = self
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("document registry absent")?;
         let result = (|| {
             // 844bf0 calls the real 8762d0 attachment owner before changing
             // the body type/filter. Repeated pending callbacks see null parent.
@@ -280,7 +284,7 @@ impl PhysicsScene {
             *step = 5;
             Ok(sound)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 

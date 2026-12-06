@@ -76,6 +76,7 @@ impl PhysicsScene {
             index
         };
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("player reference component registry is absent")?;
@@ -94,7 +95,7 @@ impl PhysicsScene {
                 events,
             })
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     /// Called after actual Player.frame/view sampling. Only joints requested

@@ -94,7 +94,7 @@ pub(super) fn finish_gameplay_drain(
     live: &mut LiveEntities,
     events: &mut EntityEvents,
 ) -> Result<bool, String> {
-    let Some(mut state) = scene.gameplay_component_drain.take() else {
+    let Some(mut state) = scene.component_lifecycle.gameplay_component_drain.take() else {
         return Ok(true);
     };
     if state.components_drained {
@@ -103,8 +103,8 @@ pub(super) fn finish_gameplay_drain(
         //That is not unfinished common release work. In particular,7eac80's
         //resumable scoped drain must keep the registry it already isolated;
         //do not re-enter7ea870 while resuming that actual owner.
-        let Some(registry) = scene.registry.as_ref() else {
-            scene.gameplay_component_drain = Some(state);
+        let Some(registry) = scene.component_lifecycle.registry.as_ref() else {
+            scene.component_lifecycle.gameplay_component_drain = Some(state);
             return Err("component drain registry borrowed".into());
         };
         if registry.scoped_release.is_some()
@@ -112,7 +112,7 @@ pub(super) fn finish_gameplay_drain(
             || !common_drain_work(registry)
         {
             if !state.retained_actors.is_empty() {
-                scene.gameplay_component_drain = Some(state);
+                scene.component_lifecycle.gameplay_component_drain = Some(state);
             }
             return Ok(true);
         }
@@ -133,7 +133,7 @@ pub(super) fn finish_gameplay_drain(
         });
     }
     if !matches!(result, Ok(true)) || !state.retained_actors.is_empty() {
-        scene.gameplay_component_drain = Some(state);
+        scene.component_lifecycle.gameplay_component_drain = Some(state);
     }
     result
 }
@@ -142,7 +142,7 @@ fn transfer_gameplay_actors(
     target: &mut Retirement,
     entity: Option<usize>,
 ) -> Result<(), String> {
-    let Some(source) = scene.gameplay_component_drain.as_ref() else {
+    let Some(source) = scene.component_lifecycle.gameplay_component_drain.as_ref() else {
         return Ok(());
     };
     let count = source
@@ -171,6 +171,7 @@ fn transfer_gameplay_actors(
         return Err("retained actor has no checked source entity".into());
     }
     let mut source = scene
+        .component_lifecycle
         .gameplay_component_drain
         .take()
         .ok_or("component drain receipt owner disappeared")?;
@@ -191,7 +192,7 @@ fn transfer_gameplay_actors(
         source.retained_actors.swap_remove(index);
     }
     if !source.retained_actors.is_empty() {
-        scene.gameplay_component_drain = Some(source);
+        scene.component_lifecycle.gameplay_component_drain = Some(source);
     }
     Ok(())
 }
@@ -210,6 +211,7 @@ pub(in crate::app) fn prepare_entity_removal(
         return Ok(false);
     }
     let registry = scene
+        .component_lifecycle
         .registry
         .as_ref()
         .ok_or("entity removal registry borrowed")?;
@@ -241,7 +243,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
     let Some(scene) = world.get_resource::<PhysicsScene>() else {
         return Ok(());
     };
-    if scene.retirement.is_some()
+    if scene.component_lifecycle.retirement.is_some()
         || !scene
             .simulation
             .as_ref()
@@ -253,6 +255,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
         return Ok(());
     }
     let registry = scene
+        .component_lifecycle
         .registry
         .as_ref()
         .ok_or("component drain registry borrowed")?;
@@ -261,6 +264,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
     }
     if !common_drain_work(registry)
         && scene
+            .component_lifecycle
             .gameplay_component_drain
             .as_ref()
             .is_none_or(|state| state.components_drained)
@@ -288,16 +292,21 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
         {
             return Ok(());
         }
-        if scene.retirement.is_some()
+        if scene.component_lifecycle.retirement.is_some()
             || live.active_removal_pending()
-            || scene.registry.as_ref().is_some_and(|registry| {
-                registry.scoped_release.is_some() || registry.scoped_release_running
-            })
+            || scene
+                .component_lifecycle
+                .registry
+                .as_ref()
+                .is_some_and(|registry| {
+                    registry.scoped_release.is_some() || registry.scoped_release_running
+                })
         {
             return Ok(());
         }
-        if scene.gameplay_component_drain.is_none() {
+        if scene.component_lifecycle.gameplay_component_drain.is_none() {
             let registry = scene
+                .component_lifecycle
                 .registry
                 .as_ref()
                 .ok_or("component drain registry borrowed")?;
@@ -309,7 +318,7 @@ pub(in crate::app) fn advance(world: &mut bevy::prelude::World) -> Result<(), St
                 .stopped
                 .try_reserve(registry.pending_stop.count() as usize)
                 .map_err(|error| format!("normal Stop receipt batch: {error:?}"))?;
-            scene.gameplay_component_drain = Some(state);
+            scene.component_lifecycle.gameplay_component_drain = Some(state);
         }
         finish_gameplay_drain(world, &mut scene, &mut live, &mut events)?;
         Ok(())
@@ -325,6 +334,7 @@ pub(in crate::app) fn retirement_progress(
 ) -> Option<(usize, usize, usize, bool)> {
     world
         .get_resource::<PhysicsScene>()?
+        .component_lifecycle
         .retirement
         .as_ref()
         .map(|state| {
@@ -369,6 +379,7 @@ pub(super) fn poll_owned(
     events: &mut EntityEvents,
 ) -> Result<bool, String> {
     if scene
+        .component_lifecycle
         .retirement
         .as_ref()
         .is_some_and(|state| state.complete)
@@ -387,10 +398,10 @@ pub(super) fn poll_owned(
         if !finish_gameplay_drain(world, scene, live, events)? {
             return Ok(false);
         }
-    } else if scene.gameplay_component_drain.is_some() {
+    } else if scene.component_lifecycle.gameplay_component_drain.is_some() {
         return Err("unpublished scene has accepted gameplay component drain".into());
     }
-    if scene.retirement.is_none() {
+    if scene.component_lifecycle.retirement.is_none() {
         let mut components = Vec::new();
         let count = scene
             .entity_registry
@@ -417,20 +428,22 @@ pub(super) fn poll_owned(
         stopped
             .try_reserve(components.len())
             .map_err(|error| format!("physics Stop completion snapshot: {error:?}"))?;
-        scene.retirement = Some(Retirement {
+        scene.component_lifecycle.retirement = Some(Retirement {
             components,
             stopped,
             ..Default::default()
         });
     }
     let mut retirement = scene
+        .component_lifecycle
         .retirement
         .take()
         .ok_or("world retirement cursor absent")?;
     let transferred = transfer_gameplay_actors(scene, &mut retirement, None);
-    scene.retirement = Some(retirement);
+    scene.component_lifecycle.retirement = Some(retirement);
     transferred?;
     let mut registry = scene
+        .component_lifecycle
         .registry
         .take()
         .ok_or("physics lifecycle registry absent")?;
@@ -445,6 +458,7 @@ pub(super) fn poll_owned(
         loop {
             let state = host
                 .scene
+                .component_lifecycle
                 .retirement
                 .as_ref()
                 .ok_or("physics retirement progress absent")?;
@@ -456,6 +470,7 @@ pub(super) fn poll_owned(
             }
             registry.request_release(handle, &mut host)?;
             host.scene
+                .component_lifecycle
                 .retirement
                 .as_mut()
                 .ok_or("physics retirement progress absent")?
@@ -505,6 +520,7 @@ pub(super) fn poll_owned(
         loop {
             let index = host
                 .scene
+                .component_lifecycle
                 .retirement
                 .as_ref()
                 .ok_or("physics retirement progress absent")?
@@ -515,6 +531,7 @@ pub(super) fn poll_owned(
             let entity = &host.scene.entity_registry.entities[index];
             if entity.retired {
                 host.scene
+                    .component_lifecycle
                     .retirement
                     .as_mut()
                     .ok_or("physics retirement progress absent")?
@@ -544,6 +561,7 @@ pub(super) fn poll_owned(
                 return Err("physics managed entity remains attached during retirement".into());
             }
             host.scene
+                .component_lifecycle
                 .retirement
                 .as_mut()
                 .ok_or("physics retirement progress absent")?
@@ -552,6 +570,7 @@ pub(super) fn poll_owned(
         loop {
             let state = host
                 .scene
+                .component_lifecycle
                 .retirement
                 .as_ref()
                 .ok_or("actor retirement cursor absent")?;
@@ -577,6 +596,7 @@ pub(super) fn poll_owned(
             }
             reclaim_reference_actor(host.scene, &registry, handle, generation)?;
             host.scene
+                .component_lifecycle
                 .retirement
                 .as_mut()
                 .ok_or("actor retirement cursor absent")?
@@ -596,13 +616,14 @@ pub(super) fn poll_owned(
         host.scene.entity_registry.shared_indices.clear();
         host.scene.finish_document_hierarchy_retirement()?;
         host.scene
+            .component_lifecycle
             .retirement
             .as_mut()
             .ok_or("actor retirement cursor absent")?
             .complete = true;
         Ok(true)
     })();
-    scene.registry = Some(registry);
+    scene.component_lifecycle.registry = Some(registry);
     result
 }
 
@@ -652,6 +673,7 @@ pub(super) fn poll_entity_components(
         state.snapshot_ready = true;
     }
     let mut registry = scene
+        .component_lifecycle
         .registry
         .take()
         .ok_or("entity component registry is borrowed")?;
@@ -712,7 +734,7 @@ pub(super) fn poll_entity_components(
         host.retirement_mut()?.complete = true;
         Ok(true)
     })();
-    scene.registry = Some(registry);
+    scene.component_lifecycle.registry = Some(registry);
     state.components = targets;
     result
 }
@@ -736,6 +758,7 @@ pub(in crate::app) fn request_component_release(
         .try_reserve(1)
         .map_err(|error| format!("batch Stop receipts: {error:?}"))?;
     let mut registry = scene
+        .component_lifecycle
         .registry
         .take()
         .ok_or("entity release registry borrowed")?;
@@ -749,7 +772,7 @@ pub(in crate::app) fn request_component_release(
             scoped: Some(state),
         },
     );
-    scene.registry = Some(registry);
+    scene.component_lifecycle.registry = Some(registry);
     result
 }
 pub(in crate::app) fn poll_requested_components(
@@ -760,6 +783,7 @@ pub(in crate::app) fn poll_requested_components(
     state: &mut Retirement,
 ) -> Result<bool, String> {
     let mut registry = scene
+        .component_lifecycle
         .registry
         .take()
         .ok_or("entity release registry borrowed")?;
@@ -777,7 +801,7 @@ pub(in crate::app) fn poll_requested_components(
         registry.drain_update_changes(&mut host)?;
         Ok(true)
     })();
-    scene.registry = Some(registry);
+    scene.component_lifecycle.registry = Some(registry);
     result
 }
 /// After the batch's shared drain, each actual entity destructor removes its
@@ -811,6 +835,7 @@ pub(in crate::app) fn finish_requested_entity(
             continue;
         }
         scene
+            .component_lifecycle
             .registry
             .as_ref()
             .ok_or("entity release registry borrowed")?
@@ -831,11 +856,12 @@ pub(in crate::app) fn finish_requested_entity(
         }
         // End the registry borrow before mutating the actual scene pools.
         let registry = scene
+            .component_lifecycle
             .registry
             .take()
             .ok_or("entity release registry borrowed")?;
         let reclaimed = reclaim_reference_actor(scene, &registry, handle, generation);
-        scene.registry = Some(registry);
+        scene.component_lifecycle.registry = Some(registry);
         reclaimed?;
         state.retained_actors.swap_remove(index);
         state.actor_owners.remove(&identity);
@@ -947,7 +973,7 @@ impl Host<'_> {
     fn retirement(&self) -> Result<&Retirement, String> {
         self.scoped
             .as_deref()
-            .or(self.scene.retirement.as_ref())
+            .or(self.scene.component_lifecycle.retirement.as_ref())
             .ok_or_else(|| "component retirement cursor absent".into())
     }
     fn retirement_mut(&mut self) -> Result<&mut Retirement, String> {
@@ -955,6 +981,7 @@ impl Host<'_> {
             Some(state) => Ok(state),
             None => self
                 .scene
+                .component_lifecycle
                 .retirement
                 .as_mut()
                 .ok_or_else(|| "component retirement cursor absent".into()),
@@ -1982,6 +2009,7 @@ impl ComponentReleaseWorld for Host<'_> {
             let state = match self.scoped.as_deref_mut() {
                 Some(state) => state,
                 None => scene
+                    .component_lifecycle
                     .retirement
                     .as_mut()
                     .ok_or("reference actor has no retirement cursor")?,
@@ -2349,6 +2377,7 @@ impl ComponentReleaseWorld for Host<'_> {
                 let state = match self.scoped.as_deref_mut() {
                     Some(state) => state,
                     None => scene
+                        .component_lifecycle
                         .retirement
                         .as_mut()
                         .ok_or("actor release has no retirement owner")?,

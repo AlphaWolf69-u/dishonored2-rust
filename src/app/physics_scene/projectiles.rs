@@ -397,6 +397,7 @@ impl PhysicsScene {
         if self.owner(handle)?.flags & 0xc > 7 && throwable_owner.flags >> 2 & 3 != 2 {
             self.detach_projectile_motion(handle)?;
             let mut registry = self
+                .component_lifecycle
                 .registry
                 .take()
                 .ok_or("projectile pickup registry absent")?;
@@ -408,7 +409,7 @@ impl PhysicsScene {
                     |_, _| Ok(()),
                 )
             })();
-            self.registry = Some(registry);
+            self.component_lifecycle.registry = Some(registry);
             result?;
         }
         self.projectiles.get_mut(handle.slot).unwrap().pickup = None;
@@ -514,6 +515,7 @@ impl PhysicsScene {
             .find(|handle| self.is_pickable_class(handle.class_id));
         let Some(handle) = handle else { return Ok(()) };
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("projectile recovery registry absent")?;
@@ -526,7 +528,7 @@ impl PhysicsScene {
                 events,
             },
         );
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     fn projectile_hit_region(&self, hit: ShapeRayContact) -> Result<u32, String> {
@@ -562,6 +564,7 @@ impl PhysicsScene {
             return Err("projectile Stop request class mismatch".into());
         }
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("projectile Stop registry absent")?;
@@ -574,7 +577,7 @@ impl PhysicsScene {
                 events,
             },
         );
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn projectile_effect_context(
@@ -963,6 +966,7 @@ impl PhysicsScene {
             .body_id
             .ok_or("projectile contact impulse has no actual body")?;
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("projectile impulse registry unavailable")?;
@@ -981,7 +985,7 @@ impl PhysicsScene {
                 Some(witness.position),
             )
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result.map(|_| ())
     }
     pub(in crate::app) fn configure_projectile(

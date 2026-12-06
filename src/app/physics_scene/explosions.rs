@@ -53,7 +53,7 @@ impl PhysicsScene {
             .world
             .read()
             .map_err(|_| "explosion canonical world poisoned")?;
-        Ok(self.registry.is_some() && world.storage.publication_idle())
+        Ok(self.component_lifecycle.registry.is_some() && world.storage.publication_idle())
     }
     pub(in crate::app) fn execute_explosion(
         &mut self,
@@ -532,6 +532,7 @@ impl PhysicsScene {
     }
     fn explosion_body_impulse(&mut self, body: u32, impulse: Vec3) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("explosion component registry unavailable")?;
@@ -550,7 +551,7 @@ impl PhysicsScene {
                 None,
             )
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result.map(|_| ())
     }
 }

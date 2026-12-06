@@ -156,11 +156,12 @@ impl PhysicsScene {
         let previous = self.entity_registry.entities[index].frame.pose;
         if previous.position != frame.position || previous.basis != frame.basis {
             let mut registry = self
+                .component_lifecycle
                 .registry
                 .take()
                 .ok_or("articulated Breakable registry absent")?;
             let result = self.publish_entity_pose_in_registry(index, frame, &mut registry);
-            self.registry = Some(registry);
+            self.component_lifecycle.registry = Some(registry);
             result?;
         }
         // 7ee0e0 copies velocity at the body origin as well as pose when
@@ -392,11 +393,12 @@ impl PhysicsScene {
         events: &mut EntityEvents,
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("constraint filter continuation registry borrowed")?;
         let result = self.finish_accepted_constraint_ignores(&mut registry, events);
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     ///Opt-in caller borrows existing state; no normal-frame trace/history/cache.
@@ -494,7 +496,11 @@ impl PhysicsScene {
         joint: crate::gameplay::physics_world::storage::JointId,
         far: bool,
     ) -> Result<(), String> {
-        let mut registry = self.registry.take().ok_or("motor LOD registry absent")?;
+        let mut registry = self
+            .component_lifecycle
+            .registry
+            .take()
+            .ok_or("motor LOD registry absent")?;
         let result = (|| -> Result<(), String> {
             let shared = self.physics_queries.world.clone();
             let mut guard = shared.write().map_err(|_| "motor LOD world poisoned")?;
@@ -536,7 +542,7 @@ impl PhysicsScene {
             }
             result
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(in crate::app) fn motor_parameters(
@@ -574,7 +580,11 @@ impl PhysicsScene {
                 .storage
                 .update_motor(joint, enabled, position, velocity, acceleration)?
         {
-            let mut registry = self.registry.take().ok_or("motor registry absent")?;
+            let mut registry = self
+                .component_lifecycle
+                .registry
+                .take()
+                .ok_or("motor registry absent")?;
             let result = (|| -> Result<(), String> {
                 // 712a90 wakes the two current endpoints after a real parameter change.
                 scene_publication_events!(self, &mut registry, publication);
@@ -585,7 +595,7 @@ impl PhysicsScene {
                 }
                 Ok(())
             })();
-            self.registry = Some(registry);
+            self.component_lifecycle.registry = Some(registry);
             result?;
             self.entity_flags_d4[index] |= 4;
         }
@@ -950,7 +960,8 @@ impl PhysicsScene {
         if self.constraints.get(handle.slot).unwrap().observer_phase == 1 {
             //7164c0 is consolidated at the world's actual body-unpublish
             //boundary. The real Removed signal still owns716560 withdrawal.
-            self.signals
+            self.component_lifecycle
+                .signals
                 .constraint_removed
                 .subscribe(handle.packed() as usize, generation as usize);
             self.constraints
@@ -1086,7 +1097,8 @@ impl PhysicsScene {
                 .components
                 .release(handle, component)?;
         }
-        self.signals
+        self.component_lifecycle
+            .signals
             .constraint_removed
             .unsubscribe(handle.packed() as usize, generation as usize);
         Ok(())

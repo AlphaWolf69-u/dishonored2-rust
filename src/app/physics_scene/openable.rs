@@ -594,6 +594,7 @@ impl PhysicsScene {
         plans: &mut [Prepared],
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("Openable admission registry borrowed")?;
@@ -636,7 +637,7 @@ impl PhysicsScene {
             }
             self.run_runtime_startup(world, live, events, &mut registry)
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
     pub(super) fn create_openable(

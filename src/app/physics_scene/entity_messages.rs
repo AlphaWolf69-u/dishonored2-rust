@@ -18,6 +18,7 @@ impl PhysicsScene {
         statistics: Option<&mut crate::app::player_statistics::PlayerStatistics>,
     ) -> Result<(), String> {
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("entity messages have no component registry")?;
@@ -31,7 +32,7 @@ impl PhysicsScene {
             hearts,
             statistics,
         );
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result
     }
 

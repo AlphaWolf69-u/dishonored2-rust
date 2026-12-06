@@ -140,6 +140,7 @@ impl PhysicsScene {
             return Ok(false);
         }
         let registry = self
+            .component_lifecycle
             .registry
             .as_ref()
             .ok_or("FlashSurface pre-render retirement registry borrowed")?;
@@ -147,6 +148,7 @@ impl PhysicsScene {
             return Ok(false);
         }
         let mut registry = self
+            .component_lifecycle
             .registry
             .take()
             .ok_or("FlashSurface pre-render retirement registry absent")?;
@@ -177,10 +179,11 @@ impl PhysicsScene {
             }
             Ok::<(), String>(())
         })();
-        self.registry = Some(registry);
+        self.component_lifecycle.registry = Some(registry);
         result?;
-        if self.gameplay_component_drain.is_none() {
-            self.gameplay_component_drain = Some(lifetime::Retirement::default());
+        if self.component_lifecycle.gameplay_component_drain.is_none() {
+            self.component_lifecycle.gameplay_component_drain =
+                Some(lifetime::Retirement::default());
         }
         if !lifetime::finish_gameplay_drain(world, self, live, events)? {
             return Ok(false);

@@ -36,6 +36,7 @@ pub(super) fn rollback(
     entity_events: &mut EntityEvents,
 ) -> Result<(), String> {
     let mut registry = scene
+        .component_lifecycle
         .registry
         .take()
         .ok_or("preparation rollback registry absent")?;
@@ -87,7 +88,7 @@ pub(super) fn rollback(
         }
         Ok(())
     })();
-    scene.registry = Some(registry);
+    scene.component_lifecycle.registry = Some(registry);
     result?;
     // No Engine emitter or interaction action exists until publication. The
     // canonical host therefore has no external consumer to acknowledge here.
@@ -358,6 +359,7 @@ pub(super) fn rollback_runtime_entities(
         .collect::<Vec<_>>();
     scene.retire_body_contacts(Some(&mut *world), live, events, &bodies)?;
     let mut registry = scene
+        .component_lifecycle
         .registry
         .take()
         .ok_or("runtime rollback registry borrowed")?;
@@ -411,6 +413,6 @@ pub(super) fn rollback_runtime_entities(
         // must not re-enter a related constructor while its owner is unwinding.
         Ok(())
     })();
-    scene.registry = Some(registry);
+    scene.component_lifecycle.registry = Some(registry);
     result
 }
