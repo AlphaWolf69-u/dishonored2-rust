@@ -182,6 +182,11 @@ impl LevelLifetime {
     }
 
     pub fn clear(&mut self, world: &mut World) -> Result<bool, String> {
+        if !self.cleared {
+            world
+                .resource_mut::<super::level_coordinator::LevelCoordinator>()
+                .begin_retirement();
+        }
         if self.cleared {
             return Ok(true);
         }
