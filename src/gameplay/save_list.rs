@@ -106,6 +106,59 @@ fn parse_details(text: &[u8]) -> Option<BTreeMap<String, String>> {
 
 /// `FUN_140103ee0`: CRC-32 over key-sorted `key + value` bytes without the
 /// checksum keys.
+/// Write native `game.details` syntax in key order with the native CRC field.
+pub fn write_details(path: &Path, values: &BTreeMap<String, String>) -> Result<(), String> {
+    for (key, value) in values {
+        if key.is_empty()
+            || key
+                .bytes()
+                .any(|byte| byte == b'=' || byte == b'\n' || byte == b'\r')
+            || value.bytes().any(|byte| byte == b'\n' || byte == b'\r')
+        {
+            return Err(format!("invalid native save detail key/value: {key:?}"));
+        }
+    }
+    let mut canonical = values.clone();
+    canonical.remove("fileChecksum");
+    canonical.remove("checksum");
+    let crc = checksum(&canonical);
+    canonical.insert("fileChecksum".into(), (crc as i32).to_string());
+    let mut bytes = Vec::new();
+    for (key, value) in canonical {
+        bytes.extend_from_slice(key.as_bytes());
+        bytes.extend_from_slice(b"=");
+        bytes.extend_from_slice(value.as_bytes());
+        bytes.push(b'\n');
+    }
+    std::fs::write(path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// Patch the native profile dictionary while preserving its opaque header.
+pub fn write_profile(savegame: &Path, values: &BTreeMap<String, String>) -> Result<(), String> {
+    let path = savegame.join("profile.bin");
+    let mut bytes = std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if bytes.len() < 0x1e {
+        return Err(format!(
+            "{} is shorter than the native profile header",
+            path.display()
+        ));
+    }
+    let count =
+        u32::try_from(values.len()).map_err(|_| "native profile has too many pairs".to_string())?;
+    bytes[0x1a..0x1e].copy_from_slice(&count.to_le_bytes());
+    bytes.truncate(0x1e);
+    for (key, value) in values {
+        if key.is_empty() || key.contains('\0') || value.contains('\0') {
+            return Err(format!("invalid native profile key/value: {key:?}"));
+        }
+        bytes.extend_from_slice(key.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(value.as_bytes());
+        bytes.push(0);
+    }
+    std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 fn checksum(values: &BTreeMap<String, String>) -> u32 {
     let mut crc = Crc32::default();
     for (k, v) in values
