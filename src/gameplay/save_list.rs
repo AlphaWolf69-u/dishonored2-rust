@@ -75,7 +75,7 @@ fn strtol(s: &str) -> i32 {
 
 /// `FUN_140104670`: `key = rest of line` with bytes below `'!'` trimmed and
 /// optional `[section]` prefixes. Returns `None` on a parse failure.
-fn parse_details(text: &[u8]) -> Option<BTreeMap<String, String>> {
+pub(crate) fn parse_details(text: &[u8]) -> Option<BTreeMap<String, String>> {
     let trim = |s: &[u8]| -> Vec<u8> {
         let blank = |b: &u8| (*b as i8) < b'!' as i8;
         let start = s.iter().position(|b| !blank(b)).unwrap_or(s.len());
@@ -159,7 +159,7 @@ pub fn write_profile(savegame: &Path, values: &BTreeMap<String, String>) -> Resu
     std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn checksum(values: &BTreeMap<String, String>) -> u32 {
+pub(crate) fn checksum(values: &BTreeMap<String, String>) -> u32 {
     let mut crc = Crc32::default();
     for (k, v) in values
         .iter()
