@@ -270,6 +270,7 @@ mod noise;
 pub mod platform;
 pub mod random;
 pub mod rendering;
+pub mod savegame;
 pub mod visibility;
 
 /// Whether environment variable `$name` equals `$value`, read once per call
