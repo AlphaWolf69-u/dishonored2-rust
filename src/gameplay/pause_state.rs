@@ -109,6 +109,32 @@ pub enum Request {
     ScreenFx(bool),
     /// A Flash `PostSoundEvent` callback resolved by the game's Wwise handler.
     SoundEvent(u32),
+    /// A typed save action emitted by the pause movie; the app coordinator owns execution.
+    Save(SaveCommand),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveCommand {
+    Save,
+    Load,
+    QuickSave,
+    QuickLoad,
+    Restart,
+    Delete,
+}
+
+impl SaveCommand {
+    pub fn from_movie(name: &str) -> Option<Self> {
+        Some(match name {
+            "CreateSave" => Self::Save,
+            "LoadSave" => Self::Load,
+            "QuickSave" => Self::QuickSave,
+            "QuickLoad" => Self::QuickLoad,
+            "Restart" => Self::Restart,
+            "DeleteSave" => Self::Delete,
+            _ => return None,
+        })
+    }
 }
 
 /// The movies of the pause state.
@@ -293,6 +319,9 @@ impl Pause {
                 "KillFlashFocus" => requests.push(Request::Focus(Movie::Pause, false)),
                 "ResumeGame" => requests.push(Request::Resume),
                 "QuitGame" => requests.push(Request::Quit),
+                name if SaveCommand::from_movie(name).is_some() => {
+                    requests.push(Request::Save(SaveCommand::from_movie(name).unwrap()));
+                }
                 "EnableUIPostFX" => requests.push(Request::ScreenFx(true)),
                 "DisableUIPostFX" => requests.push(Request::ScreenFx(false)),
                 // `FUN_1404630f0`, registered by OnFlashLoaded (`FUN_1407898c0`).

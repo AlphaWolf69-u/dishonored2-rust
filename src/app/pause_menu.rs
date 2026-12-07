@@ -41,7 +41,9 @@ use crate::{
 const PAUSE_ACTION: i32 = 43;
 
 mod journal;
+mod save_controller;
 pub(super) use journal::presentation as readable_presentation;
+use save_controller::Command as SaveCommand;
 
 enum Command {
     Modal(journal::Command),
@@ -136,6 +138,7 @@ enum Event {
     Quit,
     ScreenFx(bool),
     Failed(String),
+    SaveCommand(SaveCommand),
 }
 
 struct Loaded {
@@ -1298,6 +1301,9 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                                     Request::SoundEvent(id) => {
                                         let _ = outbox.send(Event::Sound(id));
                                     }
+                                    Request::Save(command) => {
+                                        let _ = outbox.send(Event::SaveCommand(command));
+                                    }
                                     // The window follows the cvars (`display_settings`).
                                     Request::DisplayChanged => {}
                                     // `FUN_140033b50` / `FUN_140034360`.
@@ -1991,6 +1997,12 @@ pub fn update_pause_menu(
                         emitter: crate::gameplay::sound::Emitter::Menu,
                     },
                 ));
+            }
+            Event::SaveCommand(command) => {
+                warn!(
+                    ?command,
+                    "Pause save command received; save coordinator not installed yet"
+                );
             }
             Event::Failed(e) => {
                 menu.modal.end_pause(&mut journal_data);
