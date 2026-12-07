@@ -102,6 +102,21 @@ fn run() -> Result<()> {
     let base = Path::new(&args[2]);
     let entries = load_catalog(base)?;
     match args[1].as_str() {
+        "inspect-slot" => {
+            let slot = Path::new(
+                args.get(3)
+                    .ok_or("inspect-slot requires a SLOT directory")?,
+            );
+            let slot = dishonored2_rust::savegame::document::Slot::read(slot)?;
+            println!(
+                "slot={} map={:?} save_version={} checkpoint_bytes={} corrupted={}",
+                slot.header.name,
+                slot.header.values.get("mapName"),
+                slot.header.int("savegameVersion"),
+                slot.checkpoint.len(),
+                slot.header.corrupted
+            );
+        }
         "summary" => {
             let mut by_group = [0usize; 4];
             let mut by_kind = BTreeMap::<&str, usize>::new();
