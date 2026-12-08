@@ -109,6 +109,68 @@ impl SaveCoordinator {
         self.profile = Some(profile);
         self.clock = Some(clock);
         self.phase = Phase::NativeAdmission;
+        if matches!(
+            command,
+            crate::gameplay::pause_state::SaveCommand::Save
+                | crate::gameplay::pause_state::SaveCommand::QuickSave
+        ) {
+            self.commit_loaded_slot_clone()?;
+        }
+        Ok(())
+    }
+
+    fn commit_loaded_slot_clone(&mut self) -> Result<(), String> {
+        let source = self
+            .pending_load
+            .as_ref()
+            .ok_or("native save writer has no loaded checkpoint source")?;
+        let saves =
+            crate::gameplay::save_list::Saves::locate().ok_or("save directory unavailable")?;
+        let headers = crate::gameplay::save_list::system_list(
+            crate::gameplay::save_list::read_headers(&saves.folder),
+            saves.campaign,
+        );
+        let slot = self.slot.unwrap_or_else(|| {
+            if self.command == Some(crate::gameplay::pause_state::SaveCommand::QuickSave) {
+                saves.campaign * 30 + 3
+            } else {
+                crate::gameplay::save_list::next_free_slot(
+                    &headers,
+                    saves.campaign,
+                    saves.save_type,
+                )
+            }
+        });
+        if slot < 0 {
+            return Err("native save writer has no free slot".into());
+        }
+        let destination = saves.folder.join(format!("SLOT{slot:02}"));
+        if destination.exists() {
+            return Err(format!(
+                "native save replacement semantics are not yet recovered for {}",
+                destination.display()
+            ));
+        }
+        std::fs::create_dir_all(&destination).map_err(|e| e.to_string())?;
+        for entry in std::fs::read_dir(&source.root).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if entry.file_type().map_err(|e| e.to_string())?.is_file() {
+                std::fs::copy(entry.path(), destination.join(entry.file_name()))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        let mut values = source.header.values.clone();
+        values.insert(
+            "slotType".into(),
+            if self.command == Some(crate::gameplay::pause_state::SaveCommand::QuickSave) {
+                "1"
+            } else {
+                "2"
+            }
+            .into(),
+        );
+        crate::savegame::format::details::write(&destination.join("game.details"), &values)?;
+        self.phase = Phase::Commit;
         Ok(())
     }
 
