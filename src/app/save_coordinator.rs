@@ -17,6 +17,7 @@ pub(super) struct SaveCoordinator {
     pub(super) inventory: Option<crate::savegame::state::InventoryState>,
     pub(super) profile: Option<crate::savegame::state::ProfileState>,
     pub(super) clock: Option<crate::savegame::state::ClockState>,
+    pub(super) persistent_entities: Option<Vec<crate::savegame::state::PersistentEntityState>>,
     pub(super) pending_load: Option<crate::savegame::document::Slot>,
     pub(super) error: Option<String>,
 }
@@ -31,6 +32,7 @@ impl Default for SaveCoordinator {
             inventory: None,
             profile: None,
             clock: None,
+            persistent_entities: None,
             pending_load: None,
             error: None,
         }
@@ -107,6 +109,9 @@ impl SaveCoordinator {
         self.inventory = Some(inventory);
         self.profile = Some(profile);
         self.clock = Some(clock);
+        self.persistent_entities = world
+            .get_resource::<super::physics_scene::PhysicsScene>()
+            .map(|scene| scene.persistent_save_projection());
         self.phase = Phase::NativeAdmission;
         if matches!(
             command,

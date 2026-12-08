@@ -202,6 +202,23 @@ pub(super) struct PhysicsScene {
 }
 
 impl PhysicsScene {
+    pub(crate) fn persistent_save_projection(
+        &self,
+    ) -> Vec<crate::savegame::state::PersistentEntityState> {
+        self.entity_registry
+            .entities
+            .iter()
+            .filter(|entity| !entity.retired)
+            .map(|entity| crate::savegame::state::PersistentEntityState {
+                id: entity.shared.raw(),
+                name: entity.name.clone(),
+                position: entity.frame.pose.position,
+                basis: entity.frame.pose.basis,
+                velocities: entity.frame.velocities,
+            })
+            .collect()
+    }
+
     pub(in crate::app) fn contact_unbent_duration(&self) -> Option<f32> {
         self.contact_unbent_duration
     }
