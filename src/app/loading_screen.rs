@@ -525,7 +525,9 @@ fn acquire(world: &mut World) {
                         .resource_mut::<crate::gameplay::game_clock_runtime::GamePaused>()
                         .0 = true;
                     cancel_map_worker(&mut state);
-                    super::level_lifetime::close_map_preparation(world);
+                    world.resource_scope(|world, mut coordinator: Mut<super::level_coordinator::LevelCoordinator>| {
+                        coordinator.close_map_preparation(world);
+                    });
                     world
                         .non_send_mut::<super::pause_menu::PauseMenu>()
                         .begin_level();

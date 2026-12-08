@@ -52,6 +52,12 @@ impl LevelCoordinator {
     pub(super) fn begin_retirement(&mut self) {
         self.phase = Phase::Retiring;
     }
+
+    pub(super) fn close_map_preparation(&mut self, world: &mut World) {
+        self.begin_retirement();
+        super::level_lifetime::close_map_preparation(world);
+    }
+
     pub(super) fn begin_preparation(&mut self) {
         self.phase = Phase::Preparing;
     }
