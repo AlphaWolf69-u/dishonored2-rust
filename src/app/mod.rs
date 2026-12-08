@@ -84,7 +84,7 @@ mod loading_fade;
 mod scene_preparation;
 mod setup_commands;
 pub use loading_screen::request_level;
-pub(crate) mod interaction_focus;
+mod interaction_focus;
 mod interactions;
 mod journal_movie;
 mod physics_scene;
@@ -178,6 +178,16 @@ use performance::{benchmark_frames, finish_streaming_diagnostics, show_frame_rat
 mod audio;
 mod eye_caustics;
 mod launch;
+pub(crate) fn inventory_save_projection(
+    inventory: &interaction_focus::DiscoveredDocuments,
+) -> crate::savegame::state::InventoryState {
+    let (quantities, equipped) = (inventory.quantity_snapshot(), inventory.equipped_snapshot());
+    crate::savegame::state::InventoryState {
+        quantities: quantities.into_iter().collect(),
+        equipped,
+    }
+}
+
 mod level_coordinator;
 mod level_prepare;
 mod loading_movie;
