@@ -198,6 +198,19 @@ pub(super) fn inventory_save_projection(
     }
 }
 
+#[allow(dead_code, private_interfaces)]
+pub(super) fn restore_inventory_projection(
+    inventory: &mut interaction_focus::DiscoveredDocuments,
+    state: &crate::savegame::state::InventoryState,
+) {
+    for (path, quantity) in &state.quantities {
+        let _ = inventory.set_quantity(path, *quantity as i32);
+    }
+    for (slot, path) in &state.equipped {
+        let _ = inventory.equip(path, *slot, true);
+    }
+}
+
 mod level_coordinator;
 mod level_prepare;
 mod loading_movie;
