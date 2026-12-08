@@ -82,7 +82,7 @@
 - [x] T035 [US1] Create `src/savegame/state/mod.rs` with typed native restore records and section ownership; keep it separate from live runtime objects.
 - [x] T036 [US1] Create `src/savegame/coordinator/mod.rs` with Validate → RetireOutgoing → PrepareLevel → ReuseResidentResources → RestoreOwners → Publish → Complete phases and explicit failure section/entity reporting.
 - [ ] T037 [US1] Integrate the coordinator with `src/app/loading_screen.rs`, `src/app/level_coordinator.rs`, `src/app/level_prepare.rs` and `src/app/level_lifetime.rs` so load resumes only after restored publication/readiness gates.
-- [ ] T038 [US1] Wire original-save Load callbacks from `src/app/pause_menu/save_controller.rs` through the coordinator and existing `gameplay/save_list.rs` entries.
+- [x] T038 [US1] Wire original-save Load callbacks from `src/app/pause_menu/save_controller.rs` through the coordinator and existing `gameplay/save_list.rs` entries.
 - [ ] T039 [US1] Run the original-save matrix from `specs/001-native-save-load/quickstart.md`; retain private state reports and record every blocked owner instead of silently resetting it.
 
 **Checkpoint**: Original saves load through the final architecture; ordinary rewrite saves still remain disabled until native write coverage is complete.
@@ -102,9 +102,9 @@
 
 **Goal**: Expose the native save manager's complete Save/Load/Quick/Restart/Delete behavior through the pause UI without putting file logic in the movie.
 
-- [ ] T046 [US3] Implement typed pause Save/Load/Quick Save/Quick Load/Restart/Delete commands and status transitions in `src/app/pause_menu/save_controller.rs`; cite `contracts/pause-menu-save.md`.
-- [ ] T047 [P] [US3] Implement pause view-model fields, lock states, confirmation prompts and error/completion projection in `src/app/pause_menu/save_view_model.rs` and Flash/Iggy adapters.
-- [ ] T048 [US3] Replace unhandled save callbacks in `src/gameplay/pause_state.rs` with typed controller requests while preserving unrelated options/message-box/focus behavior.
+- [x] T046 [US3] Implement typed pause Save/Load/Quick Save/Quick Load/Restart/Delete commands and status transitions in `src/app/pause_menu/save_controller.rs`; cite `contracts/pause-menu-save.md`.
+- [x] T047 [P] [US3] Implement pause view-model fields, lock states, confirmation prompts and error/completion projection in `src/app/pause_menu/save_view_model.rs` and Flash/Iggy adapters.
+- [x] T048 [US3] Replace unhandled save callbacks in `src/gameplay/pause_state.rs` with typed controller requests while preserving unrelated options/message-box/focus behavior.
 - [ ] T049 [US3] Add slot deletion/replacement and list refresh behavior through `src/gameplay/save_list.rs` and the coordinator, matching native notification ordering.
 - [ ] T050 [US3] Exercise every pause action and failure/transition state from `specs/001-native-save-load/quickstart.md` at 1366x768.
 
