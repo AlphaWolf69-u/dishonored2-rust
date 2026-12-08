@@ -52,6 +52,33 @@ impl SaveCoordinator {
         if self.phase != Phase::Requested {
             return Ok(());
         }
+        let command = self
+            .command
+            .ok_or("save coordinator request missing command")?;
+        if matches!(
+            command,
+            crate::gameplay::pause_state::SaveCommand::Load
+                | crate::gameplay::pause_state::SaveCommand::QuickLoad
+                | crate::gameplay::pause_state::SaveCommand::Restart
+                | crate::gameplay::pause_state::SaveCommand::Delete
+        ) {
+            self.phase = Phase::Validate;
+            return Ok(());
+        }
+        let acquisition = world
+            .get_resource::<super::loading_screen::Acquisition>()
+            .ok_or("save requested without loading owner")?;
+        if !acquisition.finished {
+            return Err("native save admission rejected: loading is in progress".into());
+        }
+        if world
+            .get_resource::<super::player_actions::PlayerActions>()
+            .is_some_and(|actions| actions.startup_pending())
+        {
+            return Err(
+                "native save admission rejected: player action admission is pending".into(),
+            );
+        }
         let player = world
             .get_resource::<super::player::PlayerState>()
             .and_then(|state| state.player.as_ref())

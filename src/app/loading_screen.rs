@@ -180,7 +180,7 @@ pub(super) struct Acquisition {
     movie_visible: bool,
     map: String,
     tick: f64,
-    finished: bool,
+    pub(super) finished: bool,
     initial_load: bool,
     render_finished: bool,
     continued: bool,
