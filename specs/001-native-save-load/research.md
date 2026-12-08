@@ -194,8 +194,11 @@ force a save through a native blocker.
 - serializer flags derived from the save request
 
 It then serializes map history, persistent state and registered checkpoint
-sections into the save-game file object. At completion it writes a final stream
-header/section marker and logs the exact memory-file byte count. A private
+sections into the save-game file object. `FUN_14065f7d0` gathers component
+serializers, invokes each eligible component's save callback with version 54,
+and writes serializer lists/identity metadata. `FUN_140660e30` writes stream
+counters and indexed section records. At completion it writes a final
+stream header/section marker and logs the exact memory-file byte count. A private
 SLOT31 inspection confirms the disk `checkpoint.dat` does not begin with raw
 ARKS (its first word is `0xd1b3d084`), so the physical save processor applies an
 additional transform after the in-memory serializer stream.
