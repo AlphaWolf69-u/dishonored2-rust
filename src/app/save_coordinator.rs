@@ -17,6 +17,7 @@ pub(super) struct SaveCoordinator {
     pub(super) inventory: Option<crate::savegame::state::InventoryState>,
     pub(super) profile: Option<crate::savegame::state::ProfileState>,
     pub(super) clock: Option<crate::savegame::state::ClockState>,
+    pub(super) pending_load: Option<crate::savegame::document::Slot>,
     pub(super) error: Option<String>,
 }
 
@@ -30,6 +31,7 @@ impl Default for SaveCoordinator {
             inventory: None,
             profile: None,
             clock: None,
+            pending_load: None,
             error: None,
         }
     }
@@ -59,7 +61,12 @@ impl SaveCoordinator {
             command,
             crate::gameplay::pause_state::SaveCommand::Load
                 | crate::gameplay::pause_state::SaveCommand::QuickLoad
-                | crate::gameplay::pause_state::SaveCommand::Restart
+        ) {
+            return self.begin_load();
+        }
+        if matches!(
+            command,
+            crate::gameplay::pause_state::SaveCommand::Restart
                 | crate::gameplay::pause_state::SaveCommand::Delete
         ) {
             self.phase = Phase::Validate;
@@ -102,6 +109,31 @@ impl SaveCoordinator {
         self.profile = Some(profile);
         self.clock = Some(clock);
         self.phase = Phase::NativeAdmission;
+        Ok(())
+    }
+
+    fn begin_load(&mut self) -> Result<(), String> {
+        let saves =
+            crate::gameplay::save_list::Saves::locate().ok_or("save directory unavailable")?;
+        let headers = crate::gameplay::save_list::system_list(
+            crate::gameplay::save_list::read_headers(&saves.folder),
+            saves.campaign,
+        );
+        let slot = self
+            .slot
+            .or_else(|| headers.first().map(|header| header.slot()))
+            .ok_or("no native save slot selected")?;
+        let root = saves.folder.join(format!("SLOT{slot:02}"));
+        let document = crate::savegame::document::Slot::read(&root)?;
+        let map = document
+            .header
+            .values
+            .get("mapName")
+            .cloned()
+            .ok_or("native save has no mapName")?;
+        super::request_level(map);
+        self.pending_load = Some(document);
+        self.phase = Phase::RetireOutgoing;
         Ok(())
     }
 
