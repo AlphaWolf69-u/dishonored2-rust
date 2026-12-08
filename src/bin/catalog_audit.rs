@@ -100,6 +100,15 @@ fn run() -> Result<()> {
         return Err("Usage: catalog-audit <summary|verify|verify-levels|find|extract> <Dishonored2/base> [query] [output]".into());
     }
     let base = Path::new(&args[2]);
+    if args[1] == "checksum" {
+        let path = Path::new(args.get(3).ok_or("checksum requires a file")?);
+        let bytes = std::fs::read(path)?;
+        println!(
+            "md5_block_checksum={:08x}",
+            dishonored2_rust::savegame::format::md5_checksum::block_checksum(&bytes)
+        );
+        return Ok(());
+    }
     if args[1] == "inspect-profile" {
         let save_root = Path::new(&args[2]);
         let profile = dishonored2_rust::savegame::format::profile::read(save_root)
