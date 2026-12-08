@@ -6,19 +6,7 @@ use bevy::prelude::*;
 
 // Native processor phases are declared together so later serializer evidence
 // can fill the state machine without another UI/API redesign.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Phase {
-    Idle,
-    Requested,
-    NativeAdmission,
-    Serialize,
-    Commit,
-    Validate,
-    Restore,
-    Complete,
-    Failed,
-}
+pub(super) use crate::savegame::coordinator::Phase;
 
 #[derive(Resource, Debug)]
 pub(super) struct SaveCoordinator {
