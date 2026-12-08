@@ -40,6 +40,16 @@ impl Mana {
     pub fn current(&self) -> f32 {
         self.current
     }
+
+    #[allow(dead_code)]
+    pub(crate) fn restore_current(&mut self, value: f32, attributes: &Attributes) {
+        let maximum = self.maximum(attributes);
+        self.current = value.clamp(0.0, maximum);
+        self.target = self.current;
+        self.countdown = 0.0;
+        self.potion_used = false;
+        self.potion_regen = false;
+    }
     pub fn maximum(&self, attributes: &Attributes) -> f32 {
         self.settings.maximum + attributes.get("ARK_ATTRIBUTE_MANA_MAX")
     }

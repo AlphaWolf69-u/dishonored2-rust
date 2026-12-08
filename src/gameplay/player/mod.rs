@@ -3013,6 +3013,13 @@ impl Player {
         self.physics.teleport(feet, yaw);
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn restore_save_state(&mut self, state: &crate::savegame::state::PlayerState) {
+        self.teleport(state.feet_vec(), state.yaw);
+        self.health.restore_current(state.health, &self.attributes);
+        self.mana.restore_current(state.mana, &self.attributes);
+    }
+
     /// Both arms (left, right) as of the last `view`; empty until the arms
     /// are loaded.
     pub fn arms(&self) -> &[ArmRender] {

@@ -51,6 +51,13 @@ impl Health {
     pub fn current(&self) -> f32 {
         self.current
     }
+
+    #[allow(dead_code)]
+    pub(crate) fn restore_current(&mut self, value: f32, attributes: &Attributes) {
+        self.current = value.clamp(0.0, self.maximum(attributes));
+        self.heal_target = self.current;
+        self.dead = self.current <= 0.0;
+    }
     pub fn is_dead(&self) -> bool {
         self.dead
     }
