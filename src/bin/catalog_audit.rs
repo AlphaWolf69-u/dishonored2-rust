@@ -122,6 +122,13 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
+    if args[1] == "clone-slot" {
+        let source = Path::new(args.get(3).ok_or("clone-slot requires source SLOT")?);
+        let destination = Path::new(args.get(4).ok_or("clone-slot requires destination SLOT")?);
+        dishonored2_rust::savegame::format::slot::clone_slot(source, destination, 2)?;
+        println!("cloned native slot to {}", destination.display());
+        return Ok(());
+    }
     if args[1] == "inspect-checkpoint" {
         let path = Path::new(
             args.get(3)
