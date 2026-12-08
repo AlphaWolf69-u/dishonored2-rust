@@ -113,6 +113,23 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
+    if args[1] == "inspect-checkpoint" {
+        let path = Path::new(
+            args.get(3)
+                .ok_or("inspect-checkpoint requires checkpoint.dat")?,
+        );
+        let chunk = dishonored2_rust::savegame::format::chunks::Chunk::checkpoint(
+            path.parent().ok_or("checkpoint has no parent")?,
+        )?;
+        let header =
+            dishonored2_rust::savegame::format::checkpoint_header::Header::parse(&chunk.bytes);
+        println!(
+            "checkpoint={} bytes={} header={header:?}",
+            chunk.path.display(),
+            chunk.bytes.len()
+        );
+        return Ok(());
+    }
     if args[1] == "inspect-slot" {
         let slot = Path::new(
             args.get(3)
