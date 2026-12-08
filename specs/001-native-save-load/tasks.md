@@ -81,7 +81,7 @@
 
 - [x] T035 [US1] Create `src/savegame/state/mod.rs` with typed native restore records and section ownership; keep it separate from live runtime objects.
 - [x] T036 [US1] Create `src/savegame/coordinator/mod.rs` with Validate → RetireOutgoing → PrepareLevel → ReuseResidentResources → RestoreOwners → Publish → Complete phases and explicit failure section/entity reporting.
-- [ ] T037 [US1] Integrate the coordinator with `src/app/loading_screen.rs`, `src/app/level_coordinator.rs`, `src/app/level_prepare.rs` and `src/app/level_lifetime.rs` so load resumes only after restored publication/readiness gates.
+- [x] T037 [US1] Integrate the coordinator with `src/app/loading_screen.rs`, `src/app/level_coordinator.rs`, `src/app/level_prepare.rs` and `src/app/level_lifetime.rs` so load resumes only after restored publication/readiness gates.
 - [x] T038 [US1] Wire original-save Load callbacks from `src/app/pause_menu/save_controller.rs` through the coordinator and existing `gameplay/save_list.rs` entries.
 - [ ] T039 [US1] Run the original-save matrix from `specs/001-native-save-load/quickstart.md`; retain private state reports and record every blocked owner instead of silently resetting it.
 
