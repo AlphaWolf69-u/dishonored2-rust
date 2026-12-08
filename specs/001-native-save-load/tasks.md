@@ -63,8 +63,8 @@
 
 ### Native read/document layer
 
-- [ ] T025 [P] [US1] Create `src/savegame/format/profile.rs` and extend `src/gameplay/save_list.rs` with exact native `profile.bin` pair parsing, encoding, checksum and corruption behavior.
-- [ ] T026 [P] [US1] Create `src/savegame/format/details.rs` and extend `src/gameplay/save_list.rs` with exact `game.details` fields, checksum, timestamps, version/build flags and slot validation from native evidence.
+- [x] T025 [P] [US1] Create `src/savegame/format/profile.rs` and extend `src/gameplay/save_list.rs` with exact native `profile.bin` pair parsing, encoding, checksum and corruption behavior.
+- [x] T026 [P] [US1] Create `src/savegame/format/details.rs` and extend `src/gameplay/save_list.rs` with exact `game.details` fields, checksum, timestamps, version/build flags and slot validation from native evidence.
 - [x] T027 [P] [US1] Create `src/savegame/format/chunks.rs` for exact native map-chunk discovery, compression, lengths, checksums and opaque-section retention; cite `NativeMapSaveChunk` fields in `data-model.md`.
 - [x] T028 [US1] Create `src/savegame/document/mod.rs` to validate native profile/slot/chunk compatibility, preserve opaque optional sections and reject unknown required sections with section-specific errors.
 - [x] T029 [US1] Add original-save import validation to the existing `platform::home::import_saves` path without changing the rewrite save root or adding launcher Export saves.
