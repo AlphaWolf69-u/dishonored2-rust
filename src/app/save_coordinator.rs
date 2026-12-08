@@ -174,25 +174,13 @@ impl SaveCoordinator {
                 destination.display()
             ));
         }
-        std::fs::create_dir_all(&destination).map_err(|e| e.to_string())?;
-        for entry in std::fs::read_dir(&source.root).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            if entry.file_type().map_err(|e| e.to_string())?.is_file() {
-                std::fs::copy(entry.path(), destination.join(entry.file_name()))
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-        let mut values = source.header.values.clone();
-        values.insert(
-            "slotType".into(),
+        let slot_type =
             if self.command == Some(crate::gameplay::pause_state::SaveCommand::QuickSave) {
-                "1"
+                1
             } else {
-                "2"
-            }
-            .into(),
-        );
-        crate::savegame::format::details::write(&destination.join("game.details"), &values)?;
+                2
+            };
+        crate::savegame::format::slot::clone_slot(&source.root, &destination, slot_type)?;
         self.phase = Phase::Commit;
         Ok(())
     }
