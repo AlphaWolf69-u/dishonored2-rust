@@ -191,8 +191,10 @@ constants identify a 0x7fff staging block, 9-bit start width, first dictionary
 code 256, 12-bit dictionary maximum and LSB-first bitstream inherited from the
 bitstream compressor. There is no LZW end marker; reset is implicit when the
 4096-entry dictionary fills. The save-thread wrapper supplies physical block
-lengths/ordering around those LZW streams, so the codec and outer checkpoint
-file transform remain separate owners.
+lengths/ordering around the selected compressor stream, so the codec and outer
+checkpoint file transform remain separate owners. Direct DH2 evidence must
+confirm which registered compressor the task selects at runtime; no public
+engine default is assumed.
 
 ## Native checkpoint stream framing evidence
 
