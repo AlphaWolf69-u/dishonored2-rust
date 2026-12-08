@@ -4,4 +4,5 @@ pub mod chunks;
 pub mod deflate;
 pub mod details;
 pub mod lzw;
+pub mod physical;
 pub mod profile;
