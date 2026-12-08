@@ -15,6 +15,15 @@ impl Header {
     pub const MAGIC: u32 = 0x534b_5241; // `ARKS` little endian
     pub const SIZE: usize = 0x4c;
 
+    pub fn encode_prefix(&self) -> [u8; Self::SIZE] {
+        let mut bytes = [0u8; Self::SIZE];
+        bytes[0..4].copy_from_slice(&self.magic.to_le_bytes());
+        bytes[4..8].copy_from_slice(&self.savegame_version.to_le_bytes());
+        bytes[8..12].copy_from_slice(&self.game_version.to_le_bytes());
+        bytes[12..16].copy_from_slice(&self.build_flags.to_le_bytes());
+        bytes
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() < Self::SIZE {
             return Err("checkpoint stream header is truncated".into());
