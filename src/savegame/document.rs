@@ -7,7 +7,7 @@ use crate::gameplay::save_list::Header;
 pub struct Slot {
     pub root: PathBuf,
     pub header: Header,
-    pub checkpoint: Vec<u8>,
+    pub checkpoint: crate::savegame::format::chunks::Chunk,
 }
 
 impl Slot {
@@ -17,8 +17,7 @@ impl Slot {
     pub fn read(root: &Path) -> Result<Self, String> {
         let header_path = root.join("game.details");
         let header = crate::savegame::format::details::read(&header_path)?;
-        let checkpoint = std::fs::read(root.join("checkpoint.dat"))
-            .map_err(|error| format!("{}: {error}", root.display()))?;
+        let checkpoint = crate::savegame::format::chunks::Chunk::checkpoint(root)?;
         let name = root
             .file_name()
             .ok_or("native save slot has no directory name")?

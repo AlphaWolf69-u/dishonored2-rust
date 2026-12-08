@@ -111,7 +111,7 @@ fn run() -> Result<()> {
             slot.header.name,
             slot.header.values.get("mapName"),
             slot.header.int("savegameVersion"),
-            slot.checkpoint.len(),
+            slot.checkpoint.bytes.len(),
             slot.header.corrupted
         );
         return Ok(());
