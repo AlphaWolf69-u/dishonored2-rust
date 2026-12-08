@@ -178,7 +178,7 @@ use performance::{benchmark_frames, finish_streaming_diagnostics, show_frame_rat
 mod audio;
 mod eye_caustics;
 mod launch;
-#[allow(dead_code)]
+#[allow(dead_code, private_interfaces)]
 pub(super) fn inventory_save_projection(
     inventory: &interaction_focus::DiscoveredDocuments,
 ) -> crate::savegame::state::InventoryState {
