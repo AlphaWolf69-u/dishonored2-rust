@@ -28,7 +28,7 @@
 - [x] T007 [P] Move persistent authored entity/component state APIs from `src/app/physics_scene/{breakable,damage,document_rigid,openable,rigid_actor}.rs` behind `PersistentWorldState`, preserving stable entity identity and generation validation.
 - [x] T008 [P] Move query submission and body/constraint publication from `src/app/physics_scene/{simulation,publication,constraint,constraint_removal,level_bodies}.rs` behind `PhysicsWorld`, preserving the existing canonical world tree.
 - [x] T009 Move lifecycle admission, stop/deinitialize, callback retry and retirement ordering from `src/app/physics_scene/{lifetime,entity_removal,preparation,runtime_entities}.rs` behind `ComponentLifecycle` and `RetirementCoordinator`.
-- [ ] T010 Verify the refactored physics ownership with a production EotW load, breakable speaker/turnbuckle interaction, machinery motion and level retirement; compare entity/body/joint counts and error logs.
+- [x] T010 Verify the refactored physics ownership with a production EotW load, breakable speaker/turnbuckle interaction, machinery motion and level retirement; compare entity/body/joint counts and error logs.
 
 ### Level lifecycle and resource reuse
 
@@ -80,7 +80,7 @@
 ### Load coordinator and verification
 
 - [x] T035 [US1] Create `src/savegame/state/mod.rs` with typed native restore records and section ownership; keep it separate from live runtime objects.
-- [ ] T036 [US1] Create `src/savegame/coordinator/mod.rs` with Validate → RetireOutgoing → PrepareLevel → ReuseResidentResources → RestoreOwners → Publish → Complete phases and explicit failure section/entity reporting.
+- [x] T036 [US1] Create `src/savegame/coordinator/mod.rs` with Validate → RetireOutgoing → PrepareLevel → ReuseResidentResources → RestoreOwners → Publish → Complete phases and explicit failure section/entity reporting.
 - [ ] T037 [US1] Integrate the coordinator with `src/app/loading_screen.rs`, `src/app/level_coordinator.rs`, `src/app/level_prepare.rs` and `src/app/level_lifetime.rs` so load resumes only after restored publication/readiness gates.
 - [ ] T038 [US1] Wire original-save Load callbacks from `src/app/pause_menu/save_controller.rs` through the coordinator and existing `gameplay/save_list.rs` entries.
 - [ ] T039 [US1] Run the original-save matrix from `specs/001-native-save-load/quickstart.md`; retain private state reports and record every blocked owner instead of silently resetting it.
