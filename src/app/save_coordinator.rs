@@ -228,6 +228,10 @@ impl SaveCoordinator {
 
 pub(super) fn capture(world: &mut World) {
     world.resource_scope(|world, mut coordinator: Mut<SaveCoordinator>| {
+        if coordinator.phase == Phase::Commit {
+            coordinator.phase = Phase::Complete;
+            return;
+        }
         if let Err(error) = coordinator.capture(world) {
             coordinator.fail(error);
         }
