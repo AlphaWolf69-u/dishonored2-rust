@@ -75,7 +75,7 @@
 - [x] T031 [P] [US1] Add InventorySaveState capture/restore bridges in `src/app/interaction_focus/mod.rs`, `src/app/interaction_focus/inventory/mod.rs`, `src/app/powers.rs` and `src/app/player_actions.rs`; cite quantities, equipped slots, charms, shortcuts and dependencies from `data-model.md`.
 - [x] T032 [P] [US1] Add profile/statistics restore bridges in `src/app/player_statistics.rs`, `src/gameplay/player_statistics.rs` and `src/gameplay/save_list.rs`.
 - [ ] T033 [P] [US1] Add PersistentWorldState restore bridges in `src/app/physics_scene/`, `src/app/runtime_entities.rs`, `src/gameplay/entity_lifetime/`, machinery and GameLogic owners; key records by native stable identity and cite `data-model.md` PersistentWorldState.
-- [ ] T034 [US1] Add clock/time-space restore bridges in `src/gameplay/game_clock_runtime.rs` and entity-clock owners, preserving native group identity and avoiding Bevy elapsed-time substitution.
+- [x] T034 [US1] Add clock/time-space restore bridges in `src/gameplay/game_clock_runtime.rs` and entity-clock owners, preserving native group identity and avoiding Bevy elapsed-time substitution.
 
 ### Load coordinator and verification
 
