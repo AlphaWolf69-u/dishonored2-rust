@@ -1147,7 +1147,11 @@ fn finish_loading(
     mut fade: Option<ResMut<super::loading_fade::LoadingFade>>,
     mut uploads: ResMut<bevy::render::render_asset::RenderAssetBytesPerFrame>,
     mut coordinator: ResMut<super::level_coordinator::LevelCoordinator>,
+    save: Res<super::save_coordinator::SaveCoordinator>,
 ) {
+    if save.pending_load.is_some() && save.phase != crate::savegame::coordinator::Phase::Complete {
+        return;
+    }
     if state.published && state.movie.is_some() && state.continued && crate::loading::ready() {
         if let Some(fade) = fade.as_deref_mut() {
             fade.start();

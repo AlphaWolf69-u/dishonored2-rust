@@ -53,6 +53,25 @@ impl SaveCoordinator {
 
     #[allow(dead_code)]
     pub(super) fn capture(&mut self, world: &World) -> Result<(), String> {
+        if self.phase == Phase::RetireOutgoing || self.phase == Phase::PrepareLevel {
+            if world
+                .resource::<super::loading_screen::Acquisition>()
+                .finished
+            {
+                self.phase = if self.phase == Phase::RetireOutgoing {
+                    Phase::PrepareLevel
+                } else {
+                    Phase::ReuseResidentResources
+                };
+            }
+            return Ok(());
+        }
+        if self.phase == Phase::ReuseResidentResources {
+            self.phase = Phase::RestoreOwners;
+            return Err(
+                "native checkpoint restore is not yet decoded; keeping gameplay paused".into(),
+            );
+        }
         if self.phase != Phase::Requested {
             return Ok(());
         }
