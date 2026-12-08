@@ -84,7 +84,7 @@ mod loading_fade;
 mod scene_preparation;
 mod setup_commands;
 pub use loading_screen::request_level;
-mod interaction_focus;
+pub(crate) mod interaction_focus;
 mod interactions;
 mod journal_movie;
 mod physics_scene;
