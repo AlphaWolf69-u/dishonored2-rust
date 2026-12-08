@@ -174,18 +174,22 @@ impl SaveCoordinator {
     }
 
     fn delete_slot(&mut self) -> Result<(), String> {
-        let saves = crate::gameplay::save_list::Saves::locate().ok_or("save directory unavailable")?;
+        let saves =
+            crate::gameplay::save_list::Saves::locate().ok_or("save directory unavailable")?;
         let slot = self.slot.ok_or("delete requires a selected native slot")?;
         let path = saves.folder.join(format!("SLOT{slot:02}"));
         if !path.is_dir() {
-            return Err(format!("native save slot does not exist: {}", path.display()));
+            return Err(format!(
+                "native save slot does not exist: {}",
+                path.display()
+            ));
         }
         std::fs::remove_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         self.phase = Phase::Complete;
         Ok(())
     }
 
-    fn begin_load
+    fn begin_load(&mut self) -> Result<(), String> {
         let saves =
             crate::gameplay::save_list::Saves::locate().ok_or("save directory unavailable")?;
         let headers = crate::gameplay::save_list::system_list(

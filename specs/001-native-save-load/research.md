@@ -182,6 +182,18 @@ save. The rewrite coordinator must call/reproduce this admission result from
 its actual owners; it must not invent a generic “quiescent” rule or silently
 force a save through a native blocker.
 
+## Native checkpoint physical compressor evidence
+
+The save-thread compressor entry `FUN_1400d6140` constructs
+`idSaveGameThread_CompressBlockTask`/`DecompressTask` jobs over 0x10000-byte
+input blocks. The registered compressor type is `idLZWCompressor`; native
+constants identify a 0x7fff staging block, 9-bit start width, first dictionary
+code 256, 12-bit dictionary maximum and LSB-first bitstream inherited from the
+bitstream compressor. There is no LZW end marker; reset is implicit when the
+4096-entry dictionary fills. The save-thread wrapper supplies physical block
+lengths/ordering around those LZW streams, so the codec and outer checkpoint
+file transform remain separate owners.
+
 ## Native checkpoint stream framing evidence
 
 `FUN_14065ef30` writes the native memory checkpoint stream header before calling
