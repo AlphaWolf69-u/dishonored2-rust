@@ -179,6 +179,15 @@ mod audio;
 mod eye_caustics;
 mod launch;
 #[allow(dead_code, private_interfaces)]
+pub(super) fn statistics_save_projection(
+    statistics: &player_statistics::PlayerStatistics,
+) -> crate::savegame::state::ProfileState {
+    crate::savegame::state::ProfileState {
+        values: statistics.profile_dictionary().clone(),
+    }
+}
+
+#[allow(dead_code, private_interfaces)]
 pub(super) fn inventory_save_projection(
     inventory: &interaction_focus::DiscoveredDocuments,
 ) -> crate::savegame::state::InventoryState {

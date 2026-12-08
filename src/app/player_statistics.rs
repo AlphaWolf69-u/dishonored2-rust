@@ -103,7 +103,7 @@ impl PlayerStatistics {
         dead_code,
         reason = "Profile statistics are part of the native save bridge."
     )]
-    pub fn profile_dictionary(&self) -> &BTreeMap<String, String> {
+    pub(crate) fn profile_dictionary(&self) -> &BTreeMap<String, String> {
         &self.profile.dictionary
     }
 
