@@ -100,6 +100,19 @@ fn run() -> Result<()> {
         return Err("Usage: catalog-audit <summary|verify|verify-levels|find|extract> <Dishonored2/base> [query] [output]".into());
     }
     let base = Path::new(&args[2]);
+    if args[1] == "inspect-profile" {
+        let save_root = Path::new(&args[2]);
+        let profile = dishonored2_rust::savegame::format::profile::read(save_root)
+            .ok_or("native profile.bin is missing or malformed")?;
+        println!("profile_pairs={}", profile.len());
+        for (key, value) in profile
+            .iter()
+            .filter(|(key, _)| key.starts_with("campaign") || key.starts_with("PlayTime_"))
+        {
+            println!("{key}={value}");
+        }
+        return Ok(());
+    }
     if args[1] == "inspect-slot" {
         let slot = Path::new(
             args.get(3)
