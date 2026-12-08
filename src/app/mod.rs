@@ -187,6 +187,7 @@ mod objective_markers;
 mod objectives;
 mod offscreen_runtime;
 mod oit_parameters;
+mod save_coordinator;
 mod script_spawner;
 pub use audio::audiographs::inspect_audiograph_resources;
 mod ai_world;

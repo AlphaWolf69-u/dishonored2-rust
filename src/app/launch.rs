@@ -463,6 +463,7 @@ pub(super) fn build(
         .add_plugins(game_clock_runtime::ClockRuntimePlugin)
         .init_resource::<super::gameplay_replay::GameplayReplay>()
         .init_resource::<super::level_coordinator::LevelCoordinator>()
+        .init_resource::<super::save_coordinator::SaveCoordinator>()
         .add_plugins(shadow_pass::ShadowScenePlugin)
         .add_plugins(screen_shadow_pass::ScreenShadowScenePlugin)
         .add_plugins(coarse_depth::CoarseDepthPlugin)

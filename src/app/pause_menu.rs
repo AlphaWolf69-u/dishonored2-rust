@@ -1406,12 +1406,20 @@ pub fn update_pause_menu(
         Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
         Option<ResMut<super::physics_scene::PhysicsScene>>,
         Option<Res<crate::frame_profile::CpuFrameProfile>>,
+        ResMut<super::save_coordinator::SaveCoordinator>,
     ),
     mut journal_data: journal::Data,
 ) {
     let menu = &mut *menu;
     let (mut keys, mut gamepad) = input_events;
-    let (focused, mut player_state, mut documents, mut physics_scene, profile) = hud_data;
+    let (
+        focused,
+        mut player_state,
+        mut documents,
+        mut physics_scene,
+        profile,
+        mut save_coordinator,
+    ) = hud_data;
     let modal_screen = windows.iter().next().map_or((1920, 1080), |window| {
         pause_state::screen_size(
             (window.physical_width(), window.physical_height()),
@@ -2004,10 +2012,11 @@ pub fn update_pause_menu(
             }
             Event::SaveCommand(command) => {
                 menu.save_view.begin(command);
+                save_coordinator.request(command);
                 warn!(
                     ?command,
                     state=%menu.save_view.summary(),
-                    "Pause save command received; save coordinator not installed yet"
+                    "Pause save command queued for native save coordinator"
                 );
             }
             Event::Failed(e) => {
