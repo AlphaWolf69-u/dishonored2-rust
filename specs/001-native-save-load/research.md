@@ -168,6 +168,27 @@ updates screenshot state, clears save flags and selects the next pending request
 On persistent-save failure it routes to `RestartFromMemoryCheckpoint` rather
 than pretending the save succeeded.
 
+## Native checkpoint stream framing evidence
+
+`FUN_14065ef30` writes the native memory checkpoint stream header before calling
+`FUN_140660e30`. The first 0x4c bytes include:
+
+- magic `0x534b5241` (`ARKS` in little-endian)
+- savegame version `0x36` (54)
+- current game version
+- native build/unknown version fields
+- serializer flags derived from the save request
+
+It then serializes map history, persistent state and registered checkpoint
+sections into the save-game file object. At completion it writes a final stream
+header/section marker and logs the exact memory-file byte count.
+
+`FUN_14064f740` starts the physical save processor with the map/slot name,
+metadata payload and save type. It chooses the native save path and handles
+checkpoint timing; `FUN_14064eee0` gates saves on the native save manager and
+saveGame_enable state. This confirms that the checkpoint format is a native
+save stream with an explicit header, not a generic compression container.
+
 ## Native payload evidence: checkpoint.dat is a serializer stream
 
 Private original slots contain `checkpoint.dat` alongside `game.details` and
