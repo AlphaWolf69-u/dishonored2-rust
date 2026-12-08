@@ -588,6 +588,7 @@ pub(super) fn build(
                         //behind loading and while paused; the canonical entity delta
                         //inside this owner gates the gameplay contact/submit phase.
                         gameplay_system(super::melee::update),
+                        super::save_coordinator::capture,
                         super::gameplay_replay::checkpoint,
                     )
                         .chain(),

@@ -99,10 +99,6 @@ impl PlayerStatistics {
     }
     /// Give the actual profile save owner its dictionary; no alternate disk
     /// file, original-game save modification, or automatic save is invented.
-    #[expect(
-        dead_code,
-        reason = "Profile statistics are part of the native save bridge."
-    )]
     pub(crate) fn profile_dictionary(&self) -> &BTreeMap<String, String> {
         &self.profile.dictionary
     }
