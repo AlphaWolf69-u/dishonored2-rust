@@ -422,6 +422,14 @@ Shared sources retired 36,700,160 B of used CPU staging capacity during the rout
 - **Isolate pre-level GPU mesh slabs** — Prediction before change: once the first scene publishes its mesh IDs, stop assigning new allocations to the already initialized bootstrap slabs.
 - **Installed shader stage admission metadata** — Prediction before change: 1402ca440 has a stage-indexed resident path and reads and inflates the UCD span only when no resident payload exists.
 - **Render placement staging transfer** — Prediction before change: the original render assembly 1401bc1f0 resolves child models into ordered instance records.
+
+## Save/load persistence ownership
+
+| Resource class | Owner | Native evidence/status |
+|---|---|---|
+| Profile/details/slot metadata | `savegame::format::{profile,details}` | **ported/verified**: native profile pairs, details dictionary, CRC32 and slot metadata; validated against private original SLOT31 |
+| Checkpoint payload | `savegame::format::{checkpoint_header,chunks,lzw,deflate}` | **blocked**: ARKS header, component serializer dispatch and save-thread compression traced; physical checkpoint transform and full component section codec remain blocked |
+| Restore state bridges | `savegame::state` plus Player/Inventory/Profile/Clock owners | **partial**: typed capture/restore boundaries exist; persistent world/component and complete native section restore remain blocked on checkpoint serializer mapping |
 - **Bootstrap intrinsic image placement** — Prediction before change: original 14036f800/14005fde0 registers intrinsic resource identities with class 2 and the renderer's image initialization 1402ec020/1402f5920 invokes the builtin generators before map acquisition.
 - **Loading movie bitmap lifetime** — Prediction before change.
 - **Preserve authored static model UVs** — Original 14026a5a0 / 140259d50 reads the BML1 triangle records with half-float UVs.

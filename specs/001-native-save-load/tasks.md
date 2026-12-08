@@ -119,10 +119,10 @@
 
 ## Phase 7: Polish and Cross-Cutting Verification
 
-- [ ] T055 [P] Update `docs/resource-parity.md` and `docs/architecture.md` with native-save owners, restore order, shared-resource reuse and blocked sections.
-- [ ] T056 [P] Update `README.md`, `docs/flash.md` and `docs/rewrite-folder.md` with rewrite-home save location, existing import command, manual original-game copy workflow and pause controls.
-- [ ] T057 Run `cargo fmt --check`, `cargo check --locked --all-targets --features game` and clippy with and without `game`.
-- [ ] T058 Run the resource-parity ledger check against all installed map lists.
+- [x] T055 [P] Update `docs/resource-parity.md` and `docs/architecture.md` with native-save owners, restore order, shared-resource reuse and blocked sections.
+- [x] T056 [P] Update `README.md`, `docs/flash.md` and `docs/rewrite-folder.md` with rewrite-home save location, existing import command, manual original-game copy workflow and pause controls.
+- [x] T057 Run `cargo fmt --check`, `cargo check --locked --all-targets --features game` and clippy with and without `game`.
+- [x] T058 Run the resource-parity ledger check against all installed map lists.
 - [ ] T059 Run the full quickstart original-save, rewrite-save, pause-menu and replay matrix and record measured outcomes in private artifacts.
 
 ## Dependencies & Execution Order

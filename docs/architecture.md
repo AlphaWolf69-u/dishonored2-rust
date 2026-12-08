@@ -13,8 +13,9 @@ lists executables explicitly so helper modules cannot become programs.
 | `src/visibility/` | Tome spatial, cell, portal, coverage and caster algorithms. |
 | `src/gameplay/` | Game clocks, navigation, collision queries and entity runtime. |
 | `src/platform/` | Read original user settings, task scheduling and profiling. |
-| `src/app/` | Compose systems, own scene state, load a level, prepare materials, stream assets, accept input, produce diagnostics. |
-| `src/bin/` | Executable entry points and command-line inspection reports. |
+| `src/app/` | Compose systems, own scene state, load a level, prepare materials, stream assets, accept input and publish UI/diagnostic adapters. Domain owners remain behind explicit state bridges. |
+| `src/savegame/` | Native save format/document/state boundaries and save/load phase contracts; it owns no live gameplay registry or resource cache. |
+| `src/bin/` | Executable entry points and command-line inspection reports, including private native slot/profile inspection. |
 | `assets/shaders/` | Rewrite-authored WGSL embedded in the executable. |
 
 `tests/fixtures/` holds synthetic numerical vectors measured from the original,

@@ -12,7 +12,7 @@ DH2Rewrite/
   config/
     dishonored2Config.cfg   the game's config format (bindings and cvars)
     rewrite.toml            game_path, rewrite_revision, source_path
-  saves/                    profile.bin and SLOTxx folders, the game's formats
+  saves/                    rewrite-owned native profile.bin and SLOTxx folders; original saves are explicitly imported here
   mods/<any folder name>/   one folder per mod (below)
   source/                   the rewrite source (a git clone the launcher keeps)
   cache/target/             build output

@@ -86,7 +86,9 @@ The folder beside the executable is its rewrite folder (`target/release/` for
 development builds; `DH2_REWRITE_HOME` selects another): settings are read from
 `config/dishonored2Config.cfg` there, and nothing is imported automatically, so
 a fresh folder starts with the game's defaults. Copy a config in, or run
-`dishonored2-rust.exe --import-saves <folder>` to copy saves.
+`dishonored2-rust.exe --import-saves <folder>` to copy and validate original
+native saves into the rewrite-owned `saves/` directory. Ordinary Save/Load never
+writes the original game's save directory.
 
 The client discovers Steam libraries and AppID 403640's installation. It reads
 world geometry, entities, visibility, collision, models, textures, probes and

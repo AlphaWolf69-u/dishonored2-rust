@@ -86,15 +86,15 @@ Research notes live in `artifacts/ui-pause/notes-*.md` (local only).
    follow `FUN_141037100` and GDraw's stencil state (notes-masks.md) except
    the mask scissor (no pixel effect), the off-Stage mask prefix (`P+0x2788`)
    and masks under 3D.
-4. Game state the rewrite does not simulate yet, so the pause state writes
-   what the game would for "unavailable": no save writer or loader (save,
-   load and quick entries locked), no mission component (the chapter header
-   takes the branch for no current mission: the loaded map's mapinfo
-   `m_loadingInfo`; restart lock), no tutorial log, no statistics component,
-   no mission+ flag, no player character (`DH2_DEBUG_CHARACTER=emily`
-   selects Emily's movie). Callbacks needing them (`CreateSave`,
-   `LoadSave`, `QuickLoad`, `QuickSave`, `Restart`, `BackToMain`,
-   `OnTutorialRead`, `DevGUI`) are logged as unhandled.
+4. Save/load is now split at the correct native boundary: `savegame::format`
+   validates profile/details and retains opaque `checkpoint.dat`,
+   `SaveCoordinator` captures typed owner state and routes pause commands, and
+   native save admission/serializer/compressor evidence is recorded. Complete
+   gameplay save/load remains blocked until the checkpoint serializer and its
+   physical processor transform are implemented; the pause movie must not claim
+   successful Save/Load while that required native payload is unavailable.
+   Mission/tutorial/mission-plus and full persistent-world restoration remain
+   explicit state-owner work, not authored-default fallbacks.
 5. Options, remaining gaps (notes-options.md, notes-visuals-runtime.md):
    - Visuals AUTO quality needs the CPU/GPU scoring (`FUN_14050b410`,
      `FUN_14050b760`, the known-GPU table); AUTO rows are not applied.
