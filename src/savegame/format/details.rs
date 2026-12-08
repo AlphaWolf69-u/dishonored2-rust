@@ -22,3 +22,45 @@ pub fn read(path: &Path) -> Result<Details, String> {
 pub fn write(path: &Path, values: &Details) -> Result<(), String> {
     crate::gameplay::save_list::write_details(path, values)
 }
+
+#[derive(Clone, Debug)]
+pub struct SlotFields<'a> {
+    pub difficulty: i32,
+    pub map_desc: i32,
+    pub chaos_level: i32,
+    pub character: i32,
+    pub mission: i32,
+    pub chapter: i32,
+    pub slot_type: i32,
+    pub map_name: &'a str,
+    pub game_version: i32,
+    pub savegame_version: i32,
+    pub play_time: i32,
+    pub date: i32,
+    pub screenshot: bool,
+}
+
+/// The fields written by FUN_1406583f0, before the native CRC field.
+pub fn slot_values(fields: &SlotFields<'_>) -> Result<Details, String> {
+    let mut values = Details::new();
+    for (key, value) in [
+        ("difficulty", fields.difficulty.to_string()),
+        ("mapDesc", fields.map_desc.to_string()),
+        ("chaosLevel", fields.chaos_level.to_string()),
+        ("character", fields.character.to_string()),
+        ("mission", fields.mission.to_string()),
+        ("chapter", fields.chapter.to_string()),
+        ("slotType", fields.slot_type.to_string()),
+        ("mapName", fields.map_name.to_owned()),
+        ("gameVersion", fields.game_version.to_string()),
+        ("savegameVersion", fields.savegame_version.to_string()),
+        ("time", fields.play_time.to_string()),
+        ("date", fields.date.to_string()),
+    ] {
+        values.insert(key.to_owned(), value);
+    }
+    if fields.screenshot {
+        values.insert("screenshot".into(), "screenshot.png".into());
+    }
+    Ok(values)
+}

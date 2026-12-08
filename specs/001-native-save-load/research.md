@@ -132,7 +132,26 @@ its map, retire the current map, rebuild authored resources, restore campaign
 profile/inventory before equipment admission, restore map/persistent component
 state, then restore player/clock/game-logic state before unpausing.
 
-## Native save file objects and slot writer evidence
+## Native save request and low-level write sequence
+
+`FUN_140660ba0` is the native persistence save path. It captures the current
+native memory checkpoint, refreshes the checkpoint file object, records the
+slot/campaign identity and calls the low-level save processor. The native
+processor serializes the payload and metadata together; auto-save restrictions,
+save enablement and low-level failure route through the manager's completion
+handler.
+
+`FUN_1406605e0` is the save manager tick. It evaluates save eligibility and
+risk/complexity conditions, can delay or cancel quick saves, performs the
+in-memory checkpoint step, then invokes persistence save. Native logs explicitly
+say when gameplay delays/cancels a risky save and when a low-level save fails.
+
+`FUN_14065eeb0` finalizes the save payload: it flushes the checkpoint file,
+serializes the `game.details` record through `FUN_1406583f0`, and completes the
+screenshot file. `FUN_14065b2b0` then reports success/failure, refreshes the
+slot list and advances pending save requests. This is the native ordering the
+coordinator must reproduce.
+
 
 `FUN_140658100` constructs the native save file objects: `checkpoint.dat` uses
 save-file type `6` and an 11 MiB working buffer, `game.details` uses type `1`
