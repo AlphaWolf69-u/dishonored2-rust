@@ -179,7 +179,7 @@ mod audio;
 mod eye_caustics;
 mod launch;
 #[allow(dead_code)]
-pub(crate) fn inventory_save_projection(
+pub(super) fn inventory_save_projection(
     inventory: &interaction_focus::DiscoveredDocuments,
 ) -> crate::savegame::state::InventoryState {
     let (quantities, equipped) = (inventory.quantity_snapshot(), inventory.equipped_snapshot());
