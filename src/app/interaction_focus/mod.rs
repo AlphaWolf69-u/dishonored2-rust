@@ -182,7 +182,7 @@ pub(super) fn apply_inventory_modifiers(
 /// Session-owned document declaration identities for the journal. Saving is
 /// a separate owner.
 #[derive(Resource)]
-pub(crate) struct DiscoveredDocuments {
+pub(super) struct DiscoveredDocuments {
     items: Vec<DocumentEntry>,
     maps: Vec<JournalItem>,
     audiographs: Vec<JournalItem>,
@@ -282,11 +282,11 @@ impl DiscoveredDocuments {
     pub fn is_initialized(&self) -> bool {
         self.initialized
     }
-    pub(crate) fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> {
+    pub fn quantity_snapshot(&self) -> hashbrown::HashMap<String, u32> {
         self.quantities.clone()
     }
 
-    pub(crate) fn equipped_snapshot(&self) -> Vec<(u8, String)> {
+    pub(super) fn equipped_snapshot(&self) -> Vec<(u8, String)> {
         self.equipped
             .iter()
             .enumerate()

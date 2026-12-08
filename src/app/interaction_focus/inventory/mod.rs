@@ -516,7 +516,7 @@ impl DiscoveredDocuments {
         true
     }
 
-    pub(crate) fn equipped(&self, slot: u8) -> Option<&str> {
+    pub fn equipped(&self, slot: u8) -> Option<&str> {
         self.equipped.get(slot as usize)?.as_deref()
     }
 
