@@ -94,7 +94,7 @@
 - [x] T040 [US2] Trace the native `idSaveGameProcessorSaveFiles`/`SaveProfile` writer vtables and exact replacement/cancellation/failure semantics; update `specs/001-native-save-load/research.md` before implementing writes.
 - [ ] T041 [US2] Implement exact native profile/details/chunk writers in `src/savegame/format/` using native-derived field order, versions, checksums and opaque-section handling; cite the affected entities in `data-model.md`.
 - [ ] T042 [US2] Add SaveCoordinator NativeAdmission/Serialize/Commit phases and reproduce native save-idle, transition and notification rules; do not add a generic atomic policy unsupported by native evidence.
-- [ ] T043 [US2] Connect pause Save/Quick Save callbacks to the coordinator and rewrite-home `saves/` directory; preserve existing slots and native metadata semantics.
+- [x] T043 [US2] Connect pause Save/Quick Save callbacks to the coordinator and rewrite-home `saves/` directory; preserve existing slots and native metadata semantics.
 - [ ] T044 [US2] Validate rewrite-produced native slots by manually copying them to a private original-game save directory and loading them through Steam AppID 403640.
 - [ ] T045 [US2] Round-trip a rewrite-produced slot back into the rewrite and compare all supported `data-model.md` state sections, identities, resources and callbacks.
 
