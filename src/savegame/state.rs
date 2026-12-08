@@ -1,36 +1,20 @@
-//! Typed persistence records independent from live gameplay owners.
-use bevy_math::Vec3;
-
-use crate::gameplay::player::Player;
-
 #[derive(Clone, Debug, PartialEq)]
-pub struct PlayerState {
-    pub feet: [f32; 3],
-    pub velocity: [f32; 3],
-    pub health: f32,
-    pub mana: f32,
-    pub active_states: Vec<u32>,
+pub struct InventoryState {
+    pub quantities: std::collections::BTreeMap<String, u32>,
+    pub equipped: Vec<(u8, String)>,
 }
 
-impl PlayerState {
-    /// Capture only fields already exposed by the canonical Player owner.
-    /// Native serializer fields not yet recovered are intentionally absent
-    /// rather than replaced by invented defaults.
-    pub fn capture(player: &Player) -> Self {
+impl InventoryState {
+    pub fn capture(inventory: &crate::app::interaction_focus::DiscoveredDocuments) -> Self {
+        let mut quantities = inventory
+            .quantity_snapshot()
+            .into_iter()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let equipped = inventory.equipped_snapshot();
+        quantities.retain(|_, value| *value != 0);
         Self {
-            feet: player.feet().to_array(),
-            velocity: player.velocity().to_array(),
-            health: player.health(),
-            mana: player.mana(),
-            active_states: player
-                .active_player_states()
-                .iter()
-                .map(|state| state.0 as u32)
-                .collect(),
+            quantities,
+            equipped,
         }
-    }
-
-    pub fn feet_vec(&self) -> Vec3 {
-        Vec3::from_array(self.feet)
     }
 }
