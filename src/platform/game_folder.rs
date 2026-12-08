@@ -53,10 +53,11 @@ pub fn import_saves(folder: Option<PathBuf>) {
     let Some(folder) = folder else { return };
     let text = match crate::platform::home::import_saves(&folder) {
         Ok(r) => format!(
-            "Imported {} save files from {}.\n{} files already in the rewrite's saves were kept.",
+            "Imported {} save files from {}.\n{} files already in the rewrite's saves were kept.\n{} invalid native slots were retained for inspection.",
             r.copied,
             folder.display(),
-            r.kept
+            r.kept,
+            r.invalid_slots
         ),
         Err(e) => format!("Saves were not imported: {e}"),
     };

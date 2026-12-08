@@ -178,6 +178,9 @@ pub struct Imported {
     pub copied: usize,
     /// Files already in `saves/`, left as they are.
     pub kept: usize,
+    /// Native SLOT directories retained for the pause UI but rejected as
+    /// corrupted/unreadable payloads during validation.
+    pub invalid_slots: usize,
 }
 
 /// Copy a game save folder (the original's `savegame` layout: `profile.bin`
@@ -194,23 +197,29 @@ pub fn import_saves(from: &Path) -> Result<Imported, String> {
             from.display()
         ));
     }
-    let mut slots = Vec::new();
+    let mut valid_slots = 0usize;
+    let mut invalid_slots = 0usize;
     for entry in fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
         let entry = entry.map_err(|e| format!("{}: {e}", from.display()))?;
         if entry.file_type().map_err(|e| e.to_string())?.is_dir()
             && entry.file_name().to_string_lossy().starts_with("SLOT")
         {
-            crate::savegame::document::Slot::read(&entry.path())?;
-            slots.push(entry.path());
+            match crate::savegame::document::Slot::read(&entry.path()) {
+                Ok(_) => valid_slots += 1,
+                Err(_) => invalid_slots += 1,
+            }
         }
     }
-    if slots.is_empty() {
+    if valid_slots == 0 {
         return Err(format!(
             "{} contains no valid native SLOT directories",
             from.display()
         ));
     }
-    let mut imported = Imported::default();
+    let mut imported = Imported {
+        invalid_slots,
+        ..Imported::default()
+    };
     copy_tree(from, &home().saves_dir(), &mut imported).map_err(|e| e.to_string())?;
     Ok(imported)
 }
