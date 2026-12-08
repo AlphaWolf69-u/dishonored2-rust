@@ -8,6 +8,34 @@ use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, 
 
 pub const INPUT_BLOCK: usize = 0x10000;
 
+/// Split one raw stream into native fixed-capacity output frames. The caller
+/// supplies the capacity recovered for its engine build; no build-specific
+/// default is guessed here.
+pub fn frame_stream(
+    compressed: &[u8],
+    capacity: usize,
+    checksums: bool,
+) -> Result<Vec<u8>, String> {
+    if capacity == 0 {
+        return Err("checkpoint frame capacity is zero".into());
+    }
+    let checksum_bytes = if checksums { 4 } else { 0 };
+    if capacity <= checksum_bytes {
+        return Err("checkpoint frame capacity is too small".into());
+    }
+    let payload_capacity = capacity - checksum_bytes;
+    let mut output = Vec::new();
+    for payload in compressed.chunks(payload_capacity) {
+        output.extend_from_slice(payload);
+        if checksums {
+            output.extend_from_slice(
+                &crate::savegame::format::md5_checksum::block_checksum(payload).to_le_bytes(),
+            );
+        }
+    }
+    Ok(output)
+}
+
 pub fn compress_stream(input: &[u8]) -> Result<Vec<u8>, String> {
     let mut compressor = Compress::new(Compression::best(), false);
     let mut output = Vec::new();
