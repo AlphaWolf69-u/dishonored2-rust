@@ -12,6 +12,7 @@ pub(super) use crate::savegame::coordinator::Phase;
 pub(super) struct SaveCoordinator {
     pub(super) phase: Phase,
     pub(super) command: Option<crate::gameplay::pause_state::SaveCommand>,
+    pub(super) slot: Option<i32>,
     pub(super) player: Option<crate::savegame::state::PlayerState>,
     pub(super) inventory: Option<crate::savegame::state::InventoryState>,
     pub(super) profile: Option<crate::savegame::state::ProfileState>,
@@ -24,6 +25,7 @@ impl Default for SaveCoordinator {
         Self {
             phase: Phase::Idle,
             command: None,
+            slot: None,
             player: None,
             inventory: None,
             profile: None,
@@ -34,8 +36,13 @@ impl Default for SaveCoordinator {
 }
 
 impl SaveCoordinator {
-    pub(super) fn request(&mut self, command: crate::gameplay::pause_state::SaveCommand) {
+    pub(super) fn request(
+        &mut self,
+        command: crate::gameplay::pause_state::SaveCommand,
+        slot: Option<i32>,
+    ) {
         self.command = Some(command);
+        self.slot = slot;
         self.error = None;
         self.phase = Phase::Requested;
     }

@@ -110,7 +110,10 @@ pub enum Request {
     /// A Flash `PostSoundEvent` callback resolved by the game's Wwise handler.
     SoundEvent(u32),
     /// A typed save action emitted by the pause movie; the app coordinator owns execution.
-    Save(SaveCommand),
+    Save {
+        command: SaveCommand,
+        slot: Option<i32>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -320,7 +323,14 @@ impl Pause {
                 "ResumeGame" => requests.push(Request::Resume),
                 "QuitGame" => requests.push(Request::Quit),
                 name if SaveCommand::from_movie(name).is_some() => {
-                    requests.push(Request::Save(SaveCommand::from_movie(name).unwrap()));
+                    let slot = args.first().and_then(|value| match value {
+                        Value::Number(number) => Some(*number as i32),
+                        _ => None,
+                    });
+                    requests.push(Request::Save {
+                        command: SaveCommand::from_movie(name).unwrap(),
+                        slot,
+                    });
                 }
                 "EnableUIPostFX" => requests.push(Request::ScreenFx(true)),
                 "DisableUIPostFX" => requests.push(Request::ScreenFx(false)),

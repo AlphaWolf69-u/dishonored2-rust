@@ -140,7 +140,7 @@ enum Event {
     Quit,
     ScreenFx(bool),
     Failed(String),
-    SaveCommand(SaveCommand),
+    SaveCommand(SaveCommand, Option<i32>),
 }
 
 struct Loaded {
@@ -1305,8 +1305,8 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                                     Request::SoundEvent(id) => {
                                         let _ = outbox.send(Event::Sound(id));
                                     }
-                                    Request::Save(command) => {
-                                        let _ = outbox.send(Event::SaveCommand(command));
+                                    Request::Save { command, slot } => {
+                                        let _ = outbox.send(Event::SaveCommand(command, slot));
                                     }
                                     // The window follows the cvars (`display_settings`).
                                     Request::DisplayChanged => {}
@@ -2010,9 +2010,9 @@ pub fn update_pause_menu(
                     },
                 ));
             }
-            Event::SaveCommand(command) => {
+            Event::SaveCommand(command, slot) => {
                 menu.save_view.begin(command);
-                save_coordinator.request(command);
+                save_coordinator.request(command, slot);
                 warn!(
                     ?command,
                     state=%menu.save_view.summary(),
