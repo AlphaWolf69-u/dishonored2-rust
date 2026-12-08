@@ -356,6 +356,31 @@ impl ClockRuntime {
             .ok_or("player clock group is absent")?
             - state.player_clock_offset)
     }
+
+    #[allow(dead_code)]
+    pub(crate) fn save_state(&self) -> Result<crate::savegame::state::ClockState, String> {
+        Ok(crate::savegame::state::ClockState {
+            player_timespace: self.player_timespace().map_err(str::to_owned)?,
+            player_time: self.player_time().map_err(str::to_owned)?,
+            player_delta: self.player_delta().map_err(str::to_owned)?,
+        })
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn restore_state(
+        &mut self,
+        saved: crate::savegame::state::ClockState,
+    ) -> Result<(), String> {
+        let state = self.0.as_mut().map_err(|error| error.clone())?;
+        let group = if saved.player_timespace == 0 { 3 } else { 4 };
+        let now = state
+            .clock
+            .time(group)
+            .ok_or("player clock group is absent")?;
+        state.player_timespace = saved.player_timespace;
+        state.player_clock_offset = now - f64::from(saved.player_time as f32);
+        Ok(())
+    }
     /// Bind the real managed Player to its existing pre-admission clock
     /// fields. No generic EntityClock record duplicates this same object.
     pub fn bind_player_entity(&mut self, entity: EntityId) -> Result<(), String> {
