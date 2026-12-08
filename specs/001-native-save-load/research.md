@@ -1,0 +1,181 @@
+# Native Save/Load Research
+
+## Decision: Native file contract, rewrite-owned location
+
+Normal rewrite saves are stored under the rewrite home `saves/` directory. They
+use the native Dishonored 2 file layout and payload contract, so a user can
+manually copy validated files to the original game's save directory for
+compatibility verification. The rewrite never writes into the original
+directory during ordinary play and does not add a launcher Export saves button.
+
+**Rationale**: Compatibility is about bytes, versions, checksums, processor
+semantics and restore behavior, not about sharing a directory. Keeping the
+normal location separate prevents accidental replacement of the user's original
+saves while preserving bidirectional compatibility through explicit import or manual copying for external verification.
+
+**Alternatives rejected**:
+
+- A rewrite-only snapshot format: cannot satisfy original-game loading.
+- Writing directly into the original save directory by default: unsafe and
+  violates the user's save-location requirement.
+- Adding an Export saves launcher button: manual file copying is sufficient and
+  keeps the launcher focused on game setup/mod management.
+- Reusing only `game.details` and `profile.bin`: those are metadata/profile
+  surfaces; gameplay payloads and map chunks remain necessary.
+
+## Decision: Native save processors are the compatibility boundary
+
+The installed executable contains a save processor pipeline, not a single flat
+file writer. Ghidra string and call evidence identifies:
+
+- `idSaveGameProcessorLoadFiles`
+- `idSaveGameProcessorSaveFiles`
+- `idSaveGameProcessorSaveProfile`
+- `idSaveGameProcessorLoadProfile`
+- `idSaveGameProcessorDelete`
+- `idSaveGameProcessorEnumerateGames`
+- `Sys_ExecuteSavegameCommandAsync`
+- `arkSavegameSerializer`
+- `arkSavegameVersion`
+- `arkSavegameDetails`
+- `idFile_SaveGame`
+
+The native save manager reports explicit errors for cancellation, insufficient
+room, corruption, invalid filenames, missing folders/files, profile size,
+checksum and version/build-flag mismatches. The implementation must preserve
+these gates and error classes rather than treating a save as an arbitrary blob.
+
+## Native header/details evidence
+
+`FUN_1400e5150` enumerates the save directory's `game.details` entries through
+the native resource/file manager. It reads each entry, validates it with
+`FUN_1400d64e0`, records the file timestamp, and optionally loads the referenced
+screenshot. The rewrite's current `gameplay/save_list.rs` already confirms the
+observable details contract: key/value lines, `fileChecksum`/`checksum` CRC-32,
+slot name/time, corruption flag and profile dictionary.
+
+`FUN_1404f3300` writes the pause movie's `savesData.loadData` projection from
+native slot records. It reads mission name/index, chaos, character, date, slot
+type/number, difficulty, playtime, location, corruption, mission-plus and
+screenshot fields. This is UI metadata, not the gameplay payload.
+
+`FUN_1404657c0` builds one slot entry from the native slot record and resolves
+its mission/chapter, location, screenshot, save type, slot number, playtime,
+character, difficulty and trial/version flags. `FUN_1404f32c0` calls the save
+and load list writers and then refreshes the pause movie.
+
+## Native save/load request evidence
+
+`FUN_1404f48f0` is the pause save/load completion/update path. It drains native
+save notifications, distinguishes notification types, refreshes the save list,
+updates the pause state, and dispatches load/save completion transitions.
+
+`FUN_1404f2740` calls the load/save list refresh functions around pause entry.
+`FUN_1404f45a0` serializes the pause object to the native message/data path when
+pause state changes.
+
+`FUN_14065acb0` issues the native `LoadGame` command with campaign and slot
+arguments. `FUN_140660210` selects a campaign/slot and refreshes the native save
+list. `FUN_14065da30` issues `RestartFromCheckpoint`. These calls confirm that
+slot selection and map loading are delegated to the native save manager rather
+than implemented as a UI-only state change.
+
+`FUN_1400d5c60` is the physical save executor entry. It rejects disabled saves,
+registers the savegame operation with the native async processor and uses the
+`Savegame` operation tag. The native strings identify the processor and file
+errors that must be surfaced by the rewrite.
+
+## Native version/build compatibility evidence
+
+The executable contains explicit save version messages:
+
+- save version too old/new
+- save version older than current
+- save build flags differ from current
+- multiple maps found in a savegame
+- invalid savegame data
+- unable to extract `gameSpawnInfo`
+
+The implementation must read the current native version/build values from the
+installed executable/decls and apply the same acceptance range. It must not
+silently upgrade or downgrade a payload that the original would reject.
+
+## Decision: current owners are adapters, not the final save architecture
+
+The current pause/UI and gameplay structure is not being treated as a model for
+new save code. `pause_state` is only the existing Flash data projection;
+`loading_screen` is only the existing transition presentation; and the many
+runtime owners remain authorities for their own live state. The final save
+architecture adds a narrow `savegame` format/document/coordinator boundary and
+adapts those owners to it. It does not add another monolithic resource that
+reaches through private fields, and it does not force the pause UI to know file
+formats or level teardown details.
+
+## Persistent owner evidence
+
+The existing rewrite separates campaign-global and map-scoped state:
+
+- `PlayerStatistics` loads profile state once and exposes `saved_counts` and
+  `restore`, but no profile writer exists yet.
+- `DiscoveredDocuments` persists inventory quantities, equipped slots, coins,
+  crafting stock, charms, shortcuts and journal records across map retirement.
+- `Player`, `PlayerActions`, `Powers`, `GameLogic`, `PhysicsScene` and map-scoped
+  runtime owners are rebuilt per level.
+- `LevelLifetime` retires the outgoing map before `PreparedLevel` publishes the
+  next one; `LevelPrepare` builds new authored resources and default player state.
+- Existing diagnostic/state accessors expose player health/mana/position/velocity,
+  active states, inventory snapshots and player statistics, but exact restore
+  APIs are not yet complete.
+
+This split determines the restore order: validate/load the native slot, resolve
+its map, retire the current map, rebuild authored resources, restore campaign
+profile/inventory before equipment admission, restore map/persistent component
+state, then restore player/clock/game-logic state before unpausing.
+
+## Native save file objects and slot writer evidence
+
+`FUN_140658100` constructs the native save file objects: `checkpoint.dat` uses
+save-file type `6` and an 11 MiB working buffer, `game.details` uses type `1`
+and an 0x800-byte buffer, and `screenshot.png` uses type `0x28` and its own
+buffer. `FUN_1406583f0` writes the SLOT directory and the recovered metadata
+fields in native order: difficulty, mapDesc, chaosLevel, character, mission,
+chapter, slotType, mapName, gameVersion, savegameVersion `54`, profile playtime,
+mtime/date, screenshot and fileChecksum. This makes the metadata writer
+contract concrete, but does not make `checkpoint.dat` writable without its
+serializer stream.
+
+`FUN_14065b2b0` receives native save completion: it refreshes the save list,
+updates screenshot state, clears save flags and selects the next pending request.
+On persistent-save failure it routes to `RestartFromMemoryCheckpoint` rather
+than pretending the save succeeded.
+
+## Native payload evidence: checkpoint.dat is a serializer stream
+
+Private original slots contain `checkpoint.dat` alongside `game.details` and
+`screenshot.png`. The payload is not a plain text or obvious standalone archive;
+its first bytes differ between slots and no readable field names occur in the
+sampled payloads.
+
+Ghidra evidence for `FUN_1407bcb60` shows the native component serializer reading
+and writing a stream with explicit binary fields, type/version checks and
+component-specific dispatch. It validates a `0x4b484353` stream marker in the
+load branch, reads indexed component state, dispatches serializer callbacks by
+component identity and rejects/restores missing nodes with save-specific errors.
+`FUN_140588580` shows a component's `Savegame_SerializePostSpawn` path resolving
+its asset/tree state before delegating to the serializer. This confirms that
+`checkpoint.dat` cannot be recreated from player/inventory names or a guessed
+JSON/bincode snapshot; the serializer registry and stream framing must be
+recovered.
+
+## Decision: exact native codec before replay integration
+
+The replay file remains a deterministic input/checkpoint diagnostic, but a full
+golden replay must carry a native save identity/checksum and invoke the same
+load lifecycle. The current player-anchor-only start is explicitly legacy and
+cannot establish a complete golden baseline.
+
+The next research task before writing the codec is to follow the native save
+processor vtable/serializer implementations behind `idSaveGameProcessorSaveFiles`
+and `arkSavegameSerializer`, then capture original save directories before and
+after controlled actions. No payload field order or chunk format is guessed from
+rewrite state names.
