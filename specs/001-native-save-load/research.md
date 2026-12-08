@@ -168,6 +168,20 @@ updates screenshot state, clears save flags and selects the next pending request
 On persistent-save failure it routes to `RestartFromMemoryCheckpoint` rather
 than pretending the save succeeded.
 
+## Native save admission evidence
+
+`FUN_140656f50` is the native save-admission gate. It rejects or reports saves
+when saveGame is disabled, initial frames are incomplete, the game is inactive,
+the player is null/dead, loading is in progress, an entity is being removed or
+its context is changing. It also checks native action holders.
+
+`FUN_1406571d0` reports active save blockers held by entities. `FUN_140657290`
+reports actions considered too complex to save, and `FUN_1406588d0` identifies
+risk classes. `FUN_1406605e0` uses these gates to delay, cancel or continue a
+save. The rewrite coordinator must call/reproduce this admission result from
+its actual owners; it must not invent a generic “quiescent” rule or silently
+force a save through a native blocker.
+
 ## Native checkpoint stream framing evidence
 
 `FUN_14065ef30` writes the native memory checkpoint stream header before calling
