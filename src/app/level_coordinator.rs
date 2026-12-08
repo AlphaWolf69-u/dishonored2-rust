@@ -29,6 +29,8 @@ pub(super) enum Phase {
 pub(super) struct LevelCoordinator {
     pub(super) pending: VecDeque<String>,
     pub(super) phase: Phase,
+    pub(super) resident_map: Option<String>,
+    pub(super) resource_generation: u64,
 }
 
 impl Default for LevelCoordinator {
@@ -36,6 +38,8 @@ impl Default for LevelCoordinator {
         Self {
             pending: VecDeque::new(),
             phase: Phase::Playing,
+            resident_map: None,
+            resource_generation: 0,
         }
     }
 }
@@ -51,6 +55,16 @@ impl LevelCoordinator {
 
     pub(super) fn begin_retirement(&mut self) {
         self.phase = Phase::Retiring;
+    }
+
+    pub(super) fn begin_level(&mut self, map: &str) -> bool {
+        let reuse = self.resident_map.as_deref() == Some(map);
+        if !reuse {
+            self.resource_generation = self.resource_generation.wrapping_add(1);
+        }
+        self.resident_map = Some(map.to_owned());
+        self.phase = Phase::Retiring;
+        reuse
     }
 
     pub(super) fn close_map_preparation(&mut self, world: &mut World) {

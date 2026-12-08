@@ -498,9 +498,12 @@ fn acquire(world: &mut World) {
         if let Some(request) = request {
             match LevelResources::resolve(&state.catalog, &request) {
                 Ok(level) => {
-                    world
+                    let reuse = world
                         .resource_mut::<super::level_coordinator::LevelCoordinator>()
-                        .begin_retirement();
+                        .begin_level(&request);
+                    if reuse {
+                        eprintln!("LEVEL_RESOURCE_REUSE map={request}");
+                    }
                     state.upload_budget = world
                         .resource::<bevy::render::render_asset::RenderAssetBytesPerFrame>()
                         .max_bytes;
