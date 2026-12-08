@@ -181,7 +181,10 @@ than pretending the save succeeded.
 
 It then serializes map history, persistent state and registered checkpoint
 sections into the save-game file object. At completion it writes a final stream
-header/section marker and logs the exact memory-file byte count.
+header/section marker and logs the exact memory-file byte count. A private
+SLOT31 inspection confirms the disk `checkpoint.dat` does not begin with raw
+ARKS (its first word is `0xd1b3d084`), so the physical save processor applies an
+additional transform after the in-memory serializer stream.
 
 `FUN_14064f740` starts the physical save processor with the map/slot name,
 metadata payload and save type. It chooses the native save path and handles
