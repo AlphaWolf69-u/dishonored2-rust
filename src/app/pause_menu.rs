@@ -42,8 +42,10 @@ const PAUSE_ACTION: i32 = 43;
 
 mod journal;
 mod save_controller;
+mod save_view_model;
 pub(super) use journal::presentation as readable_presentation;
 use save_controller::Command as SaveCommand;
+use save_view_model::SaveViewModel;
 
 enum Command {
     Modal(journal::Command),
@@ -404,6 +406,7 @@ pub struct PauseMenu {
     hud_elapsed: f64,
     hud_phase: f64,
     hud_force: bool,
+    save_view: SaveViewModel,
 }
 
 type TextureReply = SyncSender<Result<crate::flash::iggy_functions::BoundTexture, String>>;
@@ -525,6 +528,7 @@ impl Default for PauseMenu {
             hud_elapsed: 0.0,
             hud_phase: 0.0,
             hud_force: true,
+            save_view: SaveViewModel::default(),
         }
     }
 }
@@ -1999,8 +2003,10 @@ pub fn update_pause_menu(
                 ));
             }
             Event::SaveCommand(command) => {
+                menu.save_view.begin(command);
                 warn!(
                     ?command,
+                    state=%menu.save_view.summary(),
                     "Pause save command received; save coordinator not installed yet"
                 );
             }
