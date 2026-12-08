@@ -1,4 +1,5 @@
 //! Native save file surfaces.
+pub mod checkpoint_header;
 pub mod chunks;
 pub mod details;
 pub mod profile;
