@@ -194,6 +194,22 @@ pub fn import_saves(from: &Path) -> Result<Imported, String> {
             from.display()
         ));
     }
+    let mut slots = Vec::new();
+    for entry in fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
+        let entry = entry.map_err(|e| format!("{}: {e}", from.display()))?;
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir()
+            && entry.file_name().to_string_lossy().starts_with("SLOT")
+        {
+            crate::savegame::document::Slot::read(&entry.path())?;
+            slots.push(entry.path());
+        }
+    }
+    if slots.is_empty() {
+        return Err(format!(
+            "{} contains no valid native SLOT directories",
+            from.display()
+        ));
+    }
     let mut imported = Imported::default();
     copy_tree(from, &home().saves_dir(), &mut imported).map_err(|e| e.to_string())?;
     Ok(imported)
