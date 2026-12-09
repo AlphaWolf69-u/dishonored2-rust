@@ -6,4 +6,5 @@
 pub mod coordinator;
 pub mod document;
 pub mod format;
+mod operation;
 pub mod state;
