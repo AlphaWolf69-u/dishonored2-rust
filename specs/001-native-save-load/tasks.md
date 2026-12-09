@@ -42,7 +42,7 @@
 
 - [x] T016 Create `src/app/pause_menu/save_controller.rs` and `src/app/pause_menu/save_view_model.rs` as typed adapters for Save/Load/Quick/Restart/Delete commands and progress/lock/error/completion state; keep Flash/Iggy presentation code unaware of files.
 - [x] T017 [P] Move pause movie callback translation out of `src/gameplay/pause_state.rs` into the typed pause controller while preserving the existing movie field names and native callback ordering from `contracts/pause-menu-save.md`.
-- [ ] T018 [P] Reduce `src/app/pause_menu.rs` to movie threading, focus, message boxes and dispatching typed pause events; remove direct save parsing and direct gameplay-owner mutation.
+- [x] T018 [P] Reduce `src/app/pause_menu.rs` to movie threading, focus, message boxes and dispatching typed pause events; remove direct save parsing and direct gameplay-owner mutation.
 - [x] T019 Split `src/app/player_actions.rs` into equipment selection/admission, power selection, ammunition, callbacks and retirement modules, preserving existing owner identities and async admission lifetimes.
 - [ ] T020 Verify pause menu open/resume/options/message-box behavior and equipment/power selection after the refactor before adding save commands.
 
