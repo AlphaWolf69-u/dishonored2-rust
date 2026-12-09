@@ -33,10 +33,10 @@
 ### Level lifecycle and resource reuse
 
 - [x] T011 Create `src/app/level_coordinator.rs` as the single phase machine for request, retire, prepare, publish, restore-barrier and play-entry transitions, using existing `loading_screen`, `level_prepare` and `level_lifetime` steps.
-- [ ] T012 [P] Remove transition-specific ownership from `src/app/loading_screen.rs`, leaving movie/progress presentation and forwarding requests to `LevelCoordinator`.
-- [ ] T013 [P] Remove direct teardown/restore decisions from `src/app/level_lifetime.rs`, leaving resource retirement acknowledgements and lifecycle callbacks owned by the coordinator.
+- [x] T012 [P] Remove transition-specific ownership from `src/app/loading_screen.rs`, leaving movie/progress presentation and forwarding requests to `LevelCoordinator`.
+- [x] T013 [P] Remove direct teardown/restore decisions from `src/app/level_lifetime.rs`, leaving resource retirement acknowledgements and lifecycle callbacks owned by the coordinator.
 - [x] T014 Add a shared resource-generation/reuse boundary in `src/app/level_coordinator.rs` and existing catalog/image/model/physics owners; loading a same-level state MUST reuse valid resident generations instead of creating save-specific caches. Cite `data-model.md` Shared Resource Reuse.
-- [ ] T015 Verify normal level transitions and same-level reloads at 1366x768 with no duplicate catalog/resource owners, unchanged resource readiness gates and no load-time regression beyond SC-007.
+- [x] T015 Verify normal level transitions and same-level reloads at 1366x768 with no duplicate catalog/resource owners, unchanged resource readiness gates and no load-time regression beyond SC-007.
 
 ### Pause UI and action ownership
 
