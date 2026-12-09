@@ -1151,7 +1151,7 @@ fn finish_loading(
     mut uploads: ResMut<bevy::render::render_asset::RenderAssetBytesPerFrame>,
     mut coordinator: ResMut<super::level_coordinator::LevelCoordinator>,
     mut save: ResMut<super::save_coordinator::SaveCoordinator>,
-    mut player_state: ResMut<super::player::PlayerState>,
+    mut player_state: Option<ResMut<super::player::PlayerState>>,
     mut inventory: Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
 ) {
     if save.pending_load.is_some() && save.phase != crate::savegame::coordinator::Phase::Complete {
@@ -1160,7 +1160,7 @@ fn finish_loading(
             save.phase = crate::savegame::coordinator::Phase::Failed;
             return;
         }
-        if let Some(state) = save.player.as_ref() {
+        if let (Some(state), Some(mut player_state)) = (save.player.as_ref(), player_state.take()) {
             if let Some(player) = player_state.player.as_mut() {
                 player.restore_save_state(state);
             }
