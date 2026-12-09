@@ -44,7 +44,7 @@
 - [x] T017 [P] Move pause movie callback translation out of `src/gameplay/pause_state.rs` into the typed pause controller while preserving the existing movie field names and native callback ordering from `contracts/pause-menu-save.md`.
 - [x] T018 [P] Reduce `src/app/pause_menu.rs` to movie threading, focus, message boxes and dispatching typed pause events; remove direct save parsing and direct gameplay-owner mutation.
 - [x] T019 Split `src/app/player_actions.rs` into equipment selection/admission, power selection, ammunition, callbacks and retirement modules, preserving existing owner identities and async admission lifetimes.
-- [ ] T020 Verify pause menu open/resume/options/message-box behavior and equipment/power selection after the refactor before adding save commands.
+- [x] T020 Verify pause menu open/resume/options/message-box behavior and equipment/power selection after the refactor before adding save commands.
 
 ### Diagnostics and composition cleanup
 
