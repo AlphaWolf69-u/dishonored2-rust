@@ -113,7 +113,7 @@
 **Goal**: Keep replay independent from save implementation while allowing it to start through the ordinary Load request.
 
 - [x] T051 [US4] Change `src/app/gameplay_replay.rs` to store an ordinary save request/reference and remove replay-specific save/restore or player-teleport semantics; preserve legacy files only as explicitly unsupported legacy anchors.
-- [ ] T052 [P] [US4] Expand deterministic checkpoint state in `src/app/gameplay_replay.rs` to include map identity, inventory/equipment, powers, clocks, RNG, persistent world and relevant physics/entity state from `data-model.md`.
+- [x] T052 [P] [US4] Expand deterministic checkpoint state in `src/app/gameplay_replay.rs` to include map identity, inventory/equipment, powers, clocks, RNG, persistent world and relevant physics/entity state from `data-model.md`.
 - [x] T053 [US4] Start replay by issuing the same Load request as the pause controller through `src/savegame/coordinator/`, then inject events only after restore completion.
 - [ ] T054 [US4] Record and replay speaker/breakable, sword geometry, projectile, inventory and machinery scenarios; require two consecutive `GAMEPLAY_REPLAY_PASS` runs with matching checkpoints.
 
