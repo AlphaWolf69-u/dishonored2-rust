@@ -105,7 +105,7 @@
 - [x] T046 [US3] Implement typed pause Save/Load/Quick Save/Quick Load/Restart/Delete commands and status transitions in `src/app/pause_menu/save_controller.rs`; cite `contracts/pause-menu-save.md`.
 - [x] T047 [P] [US3] Implement pause view-model fields, lock states, confirmation prompts and error/completion projection in `src/app/pause_menu/save_view_model.rs` and Flash/Iggy adapters.
 - [x] T048 [US3] Replace unhandled save callbacks in `src/gameplay/pause_state.rs` with typed controller requests while preserving unrelated options/message-box/focus behavior.
-- [ ] T049 [US3] Add slot deletion/replacement and list refresh behavior through `src/gameplay/save_list.rs` and the coordinator, matching native notification ordering.
+- [x] T049 [US3] Add slot deletion/replacement and list refresh behavior through `src/gameplay/save_list.rs` and the coordinator, matching native notification ordering.
 - [ ] T050 [US3] Exercise every pause action and failure/transition state from `specs/001-native-save-load/quickstart.md` at 1366x768.
 
 ## Phase 6: User Story 4 - General Deterministic Replay from Saves (Priority: P2)
