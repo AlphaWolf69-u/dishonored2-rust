@@ -43,6 +43,8 @@ pub fn write_stream(
     if destination.exists() {
         return Err("native save replacement target exists".into());
     }
+    crate::savegame::format::checkpoint_stream::Stream::parse(stream)
+        .map_err(|error| format!("native ARKS checkpoint validation failed: {error}"))?;
     let physical = crate::savegame::format::physical::compress_frames(
         stream,
         crate::savegame::format::physical::COMPRESSED_FRAME,
