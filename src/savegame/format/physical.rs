@@ -7,6 +7,9 @@
 use flate2::{Compress, Compression, Decompress, FlushCompress, FlushDecompress, Status};
 
 pub const INPUT_BLOCK: usize = 0x10000;
+pub const UNCOMPRESSED_BLOCK: usize = 256 * 1024;
+pub const COMPRESSED_FRAME: usize = 128 * 1024;
+
 
 /// Split one raw stream into native fixed-capacity output frames. The caller
 /// supplies the capacity recovered for its engine build; no build-specific

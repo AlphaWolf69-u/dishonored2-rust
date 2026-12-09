@@ -186,7 +186,10 @@ force a save through a native blocker.
 
 The save-thread compressor entry `FUN_1400d6140` constructs
 `idSaveGameThread_CompressBlockTask`/`DecompressTask` jobs over 0x10000-byte
-input blocks. The registered compressor type is `idLZWCompressor`; native
+input blocks. The public idTech save pipeline uses 256 KiB uncompressed input
+units and 128 KiB compressed output frames with raw DEFLATE and optional
+MD5_BlockChecksum trailers; those constants are now explicit in the physical
+codec while DH2's task selection remains checked against executable evidence. The registered compressor type is `idLZWCompressor`; native
 constants identify a 0x7fff staging block, 9-bit start width, first dictionary
 code 256, 12-bit dictionary maximum and LSB-first bitstream inherited from the
 bitstream compressor. There is no LZW end marker; reset is implicit when the
