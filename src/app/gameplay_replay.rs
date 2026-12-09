@@ -82,7 +82,7 @@ impl GameplayReplay {
         writeln!(writer, "DH2_GAMEPLAY_REPLAY 1")
             .and_then(|_| writeln!(writer, "fixed_step_bits={:08x}", (1.0f32 / 120.0).to_bits()))
             .and_then(|_| {
-                if let Some(slot) = std::env::var("DH2_GAMEPLAY_SAVE_SLOT").ok() {
+                if let Ok(slot) = std::env::var("DH2_GAMEPLAY_SAVE_SLOT") {
                     writeln!(writer, "save_slot={slot}")
                 } else {
                     Ok(())
