@@ -196,7 +196,7 @@ impl SaveCoordinator {
                 path.display()
             ));
         }
-        std::fs::remove_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        crate::gameplay::save_list::delete_slot(&saves.folder, slot)?;
         self.phase = Phase::Complete;
         Ok(())
     }

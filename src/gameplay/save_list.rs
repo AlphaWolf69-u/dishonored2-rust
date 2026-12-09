@@ -279,6 +279,22 @@ pub fn system_list(headers: Vec<Header>, campaign: i32) -> Vec<Header> {
 }
 
 /// `sys+0x18`: the slot a new manual save uses, by `campaignSaveType`.
+pub fn delete_slot(savegame: &Path, slot: i32) -> Result<(), String> {
+    if !(0..1000).contains(&slot) {
+        return Err(format!(
+            "native save slot is outside the authored range: {slot}"
+        ));
+    }
+    let path = savegame.join(format!("SLOT{slot:02}"));
+    if !path.is_dir() {
+        return Err(format!(
+            "native save slot does not exist: {}",
+            path.display()
+        ));
+    }
+    std::fs::remove_dir_all(&path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 pub fn next_free_slot(list: &[Header], campaign: i32, save_type: i32) -> i32 {
     let used = |s: i32| list.iter().any(|h| h.slot() == s);
     match save_type {
