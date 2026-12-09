@@ -27,6 +27,8 @@ pub(super) struct GameplayReplay {
     mismatch: Option<String>,
     initialized: bool,
     reported: bool,
+    save_slot: Option<i32>,
+    load_requested: bool,
 }
 
 enum Mode {
@@ -63,8 +65,9 @@ impl GameplayReplay {
             }
         } else if let Some(path) = replay {
             match Self::replay(PathBuf::from(path)) {
-                Ok((events, expected)) => {
+                Ok((events, expected, save_slot)) => {
                     self.expected = expected;
+                    self.save_slot = save_slot;
                     self.mode = Some(Mode::Replay { events });
                 }
                 Err(error) => self.mismatch = Some(error),
@@ -78,6 +81,13 @@ impl GameplayReplay {
         let mut writer = BufWriter::new(file);
         writeln!(writer, "DH2_GAMEPLAY_REPLAY 1")
             .and_then(|_| writeln!(writer, "fixed_step_bits={:08x}", (1.0f32 / 120.0).to_bits()))
+            .and_then(|_| {
+                if let Some(slot) = std::env::var("DH2_GAMEPLAY_SAVE_SLOT").ok() {
+                    writeln!(writer, "save_slot={slot}")
+                } else {
+                    Ok(())
+                }
+            })
             .and_then(|_| writer.flush())
             .map_err(|error| format!("gameplay record header {}: {error}", path.display()))?;
         eprintln!("GAMEPLAY_REPLAY_RECORD path={}", path.display());
@@ -86,21 +96,37 @@ impl GameplayReplay {
 
     fn replay(
         path: PathBuf,
-    ) -> Result<(BTreeMap<u64, Vec<ActionEvent>>, BTreeMap<u64, [u8; 32]>), String> {
+    ) -> Result<
+        (
+            BTreeMap<u64, Vec<ActionEvent>>,
+            BTreeMap<u64, [u8; 32]>,
+            Option<i32>,
+        ),
+        String,
+    > {
         let file = File::open(&path)
             .map_err(|error| format!("gameplay replay open {}: {error}", path.display()))?;
         let mut events = BTreeMap::<u64, Vec<ActionEvent>>::new();
         let mut expected = BTreeMap::<u64, [u8; 32]>::new();
+        let mut save_slot = None;
         for (line_number, line) in BufReader::new(file).lines().enumerate() {
             let line = line.map_err(|error| {
                 format!("gameplay replay read line {}: {error}", line_number + 1)
             })?;
             let fields: Vec<_> = line.split_whitespace().collect();
-            if fields.is_empty()
-                || fields[0].starts_with('#')
-                || fields[0].starts_with("DH2_")
-                || fields[0].contains('=')
-            {
+            if fields.is_empty() || fields[0].starts_with('#') || fields[0].starts_with("DH2_") {
+                continue;
+            }
+            if let Some(value) = fields[0].strip_prefix("save_slot=") {
+                save_slot = Some(value.parse::<i32>().map_err(|_| {
+                    format!(
+                        "gameplay replay invalid save_slot at line {}",
+                        line_number + 1
+                    )
+                })?);
+                continue;
+            }
+            if fields[0].contains('=') {
                 continue;
             }
             match fields[0] {
@@ -136,7 +162,7 @@ impl GameplayReplay {
             events.keys().max().copied().unwrap_or(0),
             expected.len()
         );
-        Ok((events, expected))
+        Ok((events, expected, save_slot))
     }
 
     pub(super) fn toggle_record(&mut self, arm: bool) {
@@ -256,8 +282,17 @@ impl GameplayReplay {
     }
 }
 
-pub(super) fn initialize(mut replay: ResMut<GameplayReplay>) {
+pub(super) fn initialize(
+    mut replay: ResMut<GameplayReplay>,
+    mut save: ResMut<super::save_coordinator::SaveCoordinator>,
+) {
     replay.initialize();
+    if let Some(slot) = replay.save_slot {
+        if !replay.load_requested {
+            save.request(crate::gameplay::pause_state::SaveCommand::Load, Some(slot));
+            replay.load_requested = true;
+        }
+    }
 }
 
 pub(super) fn checkpoint(
