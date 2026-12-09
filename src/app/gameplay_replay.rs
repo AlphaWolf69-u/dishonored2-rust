@@ -219,7 +219,12 @@ impl GameplayReplay {
         }
     }
 
-    pub(super) fn checkpoint(&mut self, player: &Player, melee: Option<&super::melee::Melee>) {
+    pub(super) fn checkpoint(
+        &mut self,
+        player: &Player,
+        melee: Option<&super::melee::Melee>,
+        save: Option<&super::save_coordinator::SaveCoordinator>,
+    ) {
         if matches!(self.mode.as_ref(), Some(Mode::Record { armed: false, .. })) {
             return;
         }
@@ -227,7 +232,7 @@ impl GameplayReplay {
             return;
         }
         self.checkpointed_tick = self.tick;
-        let hash = state_hash(self.tick, player, melee);
+        let hash = state_hash(self.tick, player, melee, save);
         match self.mode.as_mut() {
             Some(Mode::Record {
                 writer,
@@ -300,6 +305,7 @@ pub(super) fn checkpoint(
     mut replay: ResMut<GameplayReplay>,
     player: Option<Res<super::player::PlayerState>>,
     melee: Option<Res<super::melee::Melee>>,
+    save: Option<Res<super::save_coordinator::SaveCoordinator>>,
 ) {
     if !clock.advanced() {
         return;
@@ -310,10 +316,15 @@ pub(super) fn checkpoint(
     let Some(player) = state.player.as_ref() else {
         return;
     };
-    replay.checkpoint(player, melee.as_deref());
+    replay.checkpoint(player, melee.as_deref(), save.as_deref());
 }
 
-fn state_hash(tick: u64, player: &Player, melee: Option<&super::melee::Melee>) -> [u8; 32] {
+fn state_hash(
+    tick: u64,
+    player: &Player,
+    melee: Option<&super::melee::Melee>,
+    save: Option<&super::save_coordinator::SaveCoordinator>,
+) -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
     hash.update(&tick.to_le_bytes());
     for value in player
@@ -329,6 +340,44 @@ fn state_hash(tick: u64, player: &Player, melee: Option<&super::melee::Melee>) -
     }
     hash.update(&player.health().to_bits().to_le_bytes());
     hash.update(&player.mana().to_bits().to_le_bytes());
+    if let Some(save) = save {
+        if let Some(state) = &save.player {
+            for value in state.feet.into_iter().chain(state.velocity) {
+                hash.update(&value.to_bits().to_le_bytes());
+            }
+            hash.update(&state.yaw.to_bits().to_le_bytes());
+            hash.update(&state.health.to_bits().to_le_bytes());
+            hash.update(&state.mana.to_bits().to_le_bytes());
+        }
+        if let Some(inventory) = &save.inventory {
+            for (path, quantity) in &inventory.quantities {
+                hash.update(path.as_bytes());
+                hash.update(&quantity.to_le_bytes());
+            }
+            for (slot, path) in &inventory.equipped {
+                hash.update(&[*slot]);
+                hash.update(path.as_bytes());
+            }
+        }
+        if let Some(clock) = save.clock {
+            hash.update(&clock.player_timespace.to_le_bytes());
+            hash.update(&clock.player_time.to_le_bytes());
+            hash.update(&clock.player_delta.to_bits().to_le_bytes());
+        }
+        if let Some(entities) = &save.persistent_entities {
+            for entity in entities {
+                hash.update(&entity.id.to_le_bytes());
+                hash.update(entity.name.as_bytes());
+                for value in entity
+                    .position
+                    .into_iter()
+                    .chain(entity.velocities.into_iter().flatten())
+                {
+                    hash.update(&value.to_bits().to_le_bytes());
+                }
+            }
+        }
+    }
     if let Some((entity, hit)) = melee.and_then(|owner| owner.diagnostic_last_contact()) {
         hash.update(&[1]);
         hash.update(&entity.map(|id| id.raw()).unwrap_or(u64::MAX).to_le_bytes());
