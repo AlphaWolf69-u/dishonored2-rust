@@ -48,7 +48,7 @@
 
 ### Diagnostics and composition cleanup
 
-- [ ] T021 Move `src/app/gameplay_action_diagnostics.rs` and its scenario modules behind an explicit diagnostics plugin/feature boundary so production composition does not own the smoke state machine.
+- [x] T021 Move `src/app/gameplay_action_diagnostics.rs` and its scenario modules behind an explicit diagnostics plugin/feature boundary so production composition does not own the smoke state machine.
 - [x] T022 [P] Split acquisition/runtime callback composition from `src/app/audio.rs`, `src/app/audio/graph.rs` and `src/app/runtime_entities.rs` into owner-focused modules without changing resource ownership.
 - [ ] T023 [P] Reduce `src/app/setup.rs` to composition and delegate subsystem preparation to focused owner constructors; preserve existing startup ordering and gates.
 - [ ] T024 Verify diagnostics can still run through the production client and that ordinary startup has no new diagnostic resources, tasks or callbacks.
