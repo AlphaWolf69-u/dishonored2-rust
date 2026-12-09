@@ -68,6 +68,12 @@ impl GameplayReplay {
                 Ok((events, expected, save_slot)) => {
                     self.expected = expected;
                     self.save_slot = save_slot;
+                    if self.save_slot.is_none() {
+                        self.mismatch = Some(
+                            "legacy replay has no native save_slot; full golden replay unsupported"
+                                .into(),
+                        );
+                    }
                     self.mode = Some(Mode::Replay { events });
                 }
                 Err(error) => self.mismatch = Some(error),
