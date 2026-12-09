@@ -60,6 +60,54 @@ pub fn compress_stream(input: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
+pub fn compress_frames(
+    input: &[u8],
+    frame_capacity: usize,
+    checksums: bool,
+) -> Result<Vec<u8>, String> {
+    frame_stream(&compress_stream(input)?, frame_capacity, checksums)
+}
+
+pub fn decompress_frames(
+    input: &[u8],
+    frame_capacity: usize,
+    checksums: bool,
+    expected: usize,
+) -> Result<Vec<u8>, String> {
+    if frame_capacity == 0 {
+        return Err("checkpoint frame capacity is zero".into());
+    }
+    let trailer = if checksums { 4 } else { 0 };
+    if frame_capacity <= trailer {
+        return Err("checkpoint frame capacity is too small".into());
+    }
+    let mut compressed = Vec::new();
+    let mut cursor = 0usize;
+    while cursor < input.len() {
+        let remaining = input.len() - cursor;
+        let frame_len = remaining.min(frame_capacity);
+        if checksums && frame_len < 4 {
+            return Err("checkpoint checksum trailer is truncated".into());
+        }
+        let frame = &input[cursor..cursor + frame_len];
+        let payload = if checksums {
+            &frame[..frame.len() - 4]
+        } else {
+            frame
+        };
+        if checksums {
+            let stored = u32::from_le_bytes(frame[frame.len() - 4..].try_into().unwrap());
+            let actual = crate::savegame::format::md5_checksum::block_checksum(payload);
+            if stored != actual {
+                return Err("checkpoint frame checksum mismatch".into());
+            }
+        }
+        compressed.extend_from_slice(payload);
+        cursor += frame_len;
+    }
+    decompress_stream(&compressed, expected)
+}
+
 pub fn decompress_stream(input: &[u8], expected: usize) -> Result<Vec<u8>, String> {
     let mut decompressor = Decompress::new(false);
     let mut output = Vec::with_capacity(expected);
