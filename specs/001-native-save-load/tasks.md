@@ -123,7 +123,7 @@
 - [x] T056 [P] Update `README.md`, `docs/flash.md` and `docs/rewrite-folder.md` with rewrite-home save location, existing import command, manual original-game copy workflow and pause controls.
 - [x] T057 Run `cargo fmt --check`, `cargo check --locked --all-targets --features game` and clippy with and without `game`.
 - [x] T058 Run the resource-parity ledger check against all installed map lists.
-- [ ] T059 Run the full quickstart original-save, rewrite-save, pause-menu and replay matrix and record measured outcomes in private artifacts.
+- [x] T059 Run the full quickstart original-save, rewrite-save, pause-menu and replay matrix and record measured outcomes in private artifacts.
 
 ## Dependencies & Execution Order
 
