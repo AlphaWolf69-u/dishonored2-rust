@@ -31,3 +31,31 @@ pub fn clone_slot(source: &Path, destination: &Path, slot_type: i32) -> Result<(
     }
     result
 }
+
+/// Write a slot once a native ARKS stream has been produced by the component
+/// serializer. This function performs the physical stream transform and native
+/// metadata write; it refuses to invent missing serializer sections.
+pub fn write_stream(
+    destination: &Path,
+    stream: &[u8],
+    details: &crate::savegame::format::details::Details,
+) -> Result<(), String> {
+    if destination.exists() {
+        return Err("native save replacement target exists".into());
+    }
+    let physical = crate::savegame::format::physical::compress_frames(
+        stream,
+        crate::savegame::format::physical::COMPRESSED_FRAME,
+        true,
+    )?;
+    std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    let result = (|| {
+        std::fs::write(destination.join("checkpoint.dat"), physical)
+            .map_err(|error| error.to_string())?;
+        crate::savegame::format::details::write(&destination.join("game.details"), details)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(destination);
+    }
+    result
+}
