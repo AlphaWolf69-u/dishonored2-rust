@@ -181,6 +181,14 @@ impl SaveCoordinator {
                 2
             };
         crate::savegame::format::slot::clone_slot(&source.root, &destination, slot_type)?;
+        if let Some(profile) = &self.profile {
+            if let Err(error) =
+                crate::savegame::format::profile::write(&saves.folder, &profile.values)
+            {
+                let _ = std::fs::remove_dir_all(&destination);
+                return Err(error);
+            }
+        }
         self.phase = Phase::Commit;
         Ok(())
     }
