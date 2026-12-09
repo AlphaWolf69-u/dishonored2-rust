@@ -1150,10 +1150,30 @@ fn finish_loading(
     mut fade: Option<ResMut<super::loading_fade::LoadingFade>>,
     mut uploads: ResMut<bevy::render::render_asset::RenderAssetBytesPerFrame>,
     mut coordinator: ResMut<super::level_coordinator::LevelCoordinator>,
-    save: Res<super::save_coordinator::SaveCoordinator>,
+    mut save: ResMut<super::save_coordinator::SaveCoordinator>,
+    mut player_state: ResMut<super::player::PlayerState>,
+    mut inventory: Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
 ) {
     if save.pending_load.is_some() && save.phase != crate::savegame::coordinator::Phase::Complete {
-        return;
+        if save.player.is_none() || save.inventory.is_none() || save.clock.is_none() {
+            save.error = Some("native checkpoint serializer restore is unavailable; refusing authored-default load".into());
+            save.phase = crate::savegame::coordinator::Phase::Failed;
+            return;
+        }
+        if let Some(state) = save.player.as_ref() {
+            if let Some(player) = player_state.player.as_mut() {
+                player.restore_save_state(state);
+            }
+        }
+        if let (Some(state), Some(mut inventory)) = (save.inventory.as_ref(), inventory.take()) {
+            super::restore_inventory_projection(&mut inventory, state);
+        }
+        save.pending_load = None;
+        save.player = None;
+        save.inventory = None;
+        save.profile = None;
+        save.clock = None;
+        save.phase = crate::savegame::coordinator::Phase::Complete;
     }
     if state.published && state.movie.is_some() && state.continued && crate::loading::ready() {
         if let Some(fade) = fade.as_deref_mut() {
