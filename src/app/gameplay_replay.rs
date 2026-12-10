@@ -56,10 +56,11 @@ impl GameplayReplay {
         if let Some(path) = record {
             match Self::record(PathBuf::from(path)) {
                 Ok(writer) => {
-                    self.mode = Some(Mode::Record {
-                        writer,
-                        armed: false,
-                    })
+                    let armed = std::env::var_os("DH2_GAMEPLAY_RECORD_AUTOSTART").is_some();
+                    self.mode = Some(Mode::Record { writer, armed });
+                    if armed {
+                        eprintln!("GAMEPLAY_REPLAY_START auto=true");
+                    }
                 }
                 Err(error) => self.mismatch = Some(error),
             }
