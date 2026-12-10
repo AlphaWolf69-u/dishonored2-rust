@@ -225,8 +225,12 @@ additional transform after the in-memory serializer stream.
 `FUN_14064f740` starts the physical save processor with the map/slot name,
 metadata payload and save type. It chooses the native save path and handles
 checkpoint timing; `FUN_14064eee0` gates saves on the native save manager and
-saveGame_enable state. This confirms that the checkpoint format is a native
-save stream with an explicit header, not a generic compression container.
+saveGame_enable state. `FUN_14064f000` is the corresponding physical load entry:
+it stores the selected SLOT metadata and delegates file extraction to the native
+filesystem/save processor vtable, returning failure when the native processor
+rejects the payload. This confirms that the checkpoint format is a native save
+stream with an explicit header and processor-owned transform, not a generic
+standalone archive.
 
 ## Native payload evidence: checkpoint.dat is a serializer stream
 
