@@ -200,8 +200,13 @@ are `FUN_140158920` and `FUN_140158960`). Arithmetic uses a 16-bit adaptive
 65,535-byte blocks, 11-bit offsets, 5-bit lengths and a three-byte minimum
 match. The save-thread wrapper supplies physical block lengths/ordering around
 this Arithmetic→LZSS chain, so codec and outer checkpoint records remain
-separate owners. LZW is registered elsewhere as a benchmark/alternate codec,
-not the observed save-thread selection.
+separate owners. `FUN_1400d6140` is invoked by `FUN_1400d5a50` for each
+serialized file record, not as a standalone whole-file codec. LZW is registered
+elsewhere as a benchmark/alternate codec, not the observed save-thread
+selection. The first four disk bytes equal `MD5_BlockChecksum(checkpoint.dat[4..])`;
+the remaining outer record contains per-record length/processor framing before
+the Arithmetic→LZSS payload. Replay remains blocked until those records are
+split and restored.
 
 ## Native checkpoint stream framing evidence
 
