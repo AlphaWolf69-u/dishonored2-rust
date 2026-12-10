@@ -447,6 +447,14 @@ pub fn inspect_runtime_lifecycles(
                 }
             }
         }
+        if complete && mode == "actions" {
+            let replay_complete = runtime
+                .app
+                .world()
+                .get_resource::<super::gameplay_replay::GameplayReplay>()
+                .is_none_or(|replay| replay.completed());
+            complete = replay_complete;
+        }
         if complete {
             milestone_reached = true;
             record(runtime.app.world(), "exit-request")?;

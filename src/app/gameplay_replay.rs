@@ -195,6 +195,10 @@ impl GameplayReplay {
         eprintln!("GAMEPLAY_REPLAY_{}", if arm { "START" } else { "STOP" });
     }
 
+    pub(super) fn completed(&self) -> bool {
+        self.reported || self.mismatch.is_some()
+    }
+
     pub(super) fn frame_events(&mut self, sampled: Vec<ActionEvent>) -> Vec<ActionEvent> {
         self.initialize();
         match self.mode.as_mut() {
