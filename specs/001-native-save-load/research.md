@@ -186,7 +186,11 @@ force a save through a native blocker.
 
 The save-thread compressor entry `FUN_1400d6140` constructs
 `idSaveGameThread_CompressBlockTask`/`DecompressTask` jobs over 0x10000-byte
-input blocks. The public idTech save pipeline uses 256 KiB uncompressed input
+input blocks. The observed SLOT31/SLOT33 checkpoint files begin with a native
+MD5_BlockChecksum over all remaining bytes (the first u32 equals the checksum
+of `checkpoint.dat[4..]`). The remaining outer record still contains additional
+length/processor framing before the Arithmetic→LZSS stream; direct ARKS output
+is not at the disk prefix. The public idTech save pipeline uses 256 KiB uncompressed input
 units and 128 KiB compressed output frames with raw DEFLATE and optional
 MD5_BlockChecksum trailers; those constants are now explicit in the physical
 codec while DH2's task selection remains checked against executable evidence. `FUN_1400d6140` selects `idCompressor_Arithmetic` as its outer bitstream and
