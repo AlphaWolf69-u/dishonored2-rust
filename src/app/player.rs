@@ -1401,6 +1401,7 @@ pub(super) fn update_player(
         Option<Res<crate::frame_profile::CpuFrameProfile>>,
         Option<Res<super::state::BenchmarkRunning>>,
         ResMut<super::gameplay_replay::GameplayReplay>,
+        Option<Res<super::save_coordinator::SaveCoordinator>>,
     ),
     water: Res<crate::rendering::bevy_backend::water_scene::WaterSceneFrame>,
     swimming_surface: Res<crate::rendering::bevy_backend::water_scene::SwimmingSurfaceMailbox>,
@@ -1418,6 +1419,7 @@ pub(super) fn update_player(
         profile,
         running,
         mut replay,
+        save,
     ) = query;
     let _span = profile
         .as_ref()
@@ -1482,7 +1484,7 @@ pub(super) fn update_player(
             let frame_delta = game_clock.delta(0).unwrap_or(0.0);
             player.set_entity_event_time(game_clock.time(2).expect("five clock groups"));
             let mut events = std::mem::take(&mut input.events);
-            events = replay.frame_events(events);
+            events = replay.frame_events(events, save.as_deref());
             if walking && walk_started {
                 events.extend(walk.steer(player, dt));
                 if let Some(inventory) = inventory.as_deref_mut() {

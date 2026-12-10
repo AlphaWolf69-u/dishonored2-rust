@@ -29,6 +29,7 @@ pub(super) struct GameplayReplay {
     reported: bool,
     save_slot: Option<i32>,
     load_requested: bool,
+    load_completed: bool,
 }
 
 enum Mode {
@@ -199,8 +200,29 @@ impl GameplayReplay {
         self.reported || self.mismatch.is_some()
     }
 
-    pub(super) fn frame_events(&mut self, sampled: Vec<ActionEvent>) -> Vec<ActionEvent> {
+    pub(super) fn frame_events(
+        &mut self,
+        sampled: Vec<ActionEvent>,
+        save: Option<&super::save_coordinator::SaveCoordinator>,
+    ) -> Vec<ActionEvent> {
         self.initialize();
+        if self.save_slot.is_some() && !self.load_completed {
+            let Some(save) = save else {
+                return Vec::new();
+            };
+            if save.phase == crate::savegame::coordinator::Phase::Complete {
+                self.load_completed = true;
+            } else if save.phase == crate::savegame::coordinator::Phase::Failed {
+                self.mismatch = Some(
+                    save.error
+                        .clone()
+                        .unwrap_or_else(|| "native replay load failed".into()),
+                );
+                return Vec::new();
+            } else {
+                return Vec::new();
+            }
+        }
         match self.mode.as_mut() {
             Some(Mode::Record { armed: false, .. }) => sampled,
             Some(Mode::Record {
