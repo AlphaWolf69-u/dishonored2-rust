@@ -59,6 +59,10 @@ impl GameplayReplay {
                     let armed = std::env::var_os("DH2_GAMEPLAY_RECORD_AUTOSTART").is_some();
                     self.mode = Some(Mode::Record { writer, armed });
                     if armed {
+                        if let Some(Mode::Record { writer, .. }) = self.mode.as_mut() {
+                            let _ = writeln!(writer, "S 0");
+                            let _ = writer.flush();
+                        }
                         eprintln!("GAMEPLAY_REPLAY_START auto=true");
                     }
                 }
