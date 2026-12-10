@@ -9,6 +9,9 @@ pub struct Header {
     pub savegame_version: u32,
     pub game_version: u32,
     pub build_flags: u32,
+    pub map_count: u32,
+    pub compatibility_flags: u32,
+    pub extension_version: u32,
 }
 
 impl Header {
@@ -20,7 +23,10 @@ impl Header {
         bytes[0..4].copy_from_slice(&self.magic.to_le_bytes());
         bytes[4..8].copy_from_slice(&self.savegame_version.to_le_bytes());
         bytes[8..12].copy_from_slice(&self.game_version.to_le_bytes());
-        bytes[12..16].copy_from_slice(&self.build_flags.to_le_bytes());
+        bytes[16..20].copy_from_slice(&self.build_flags.to_le_bytes());
+        bytes[60..64].copy_from_slice(&self.map_count.to_le_bytes());
+        bytes[64..68].copy_from_slice(&self.compatibility_flags.to_le_bytes());
+        bytes[72..76].copy_from_slice(&self.extension_version.to_le_bytes());
         bytes
     }
 
@@ -33,12 +39,27 @@ impl Header {
             magic: word(0),
             savegame_version: word(4),
             game_version: word(8),
-            build_flags: word(12),
+            build_flags: word(16),
+            map_count: word(60),
+            compatibility_flags: word(64),
+            extension_version: if bytes.len() >= 0x4c { word(72) } else { 0 },
         };
         if header.magic != Self::MAGIC {
             return Err(format!(
                 "checkpoint stream magic {:#x} is not ARKS",
                 header.magic
+            ));
+        }
+        if !(11..=54).contains(&header.savegame_version) {
+            return Err(format!(
+                "unsupported native savegameVersion {}",
+                header.savegame_version
+            ));
+        }
+        if header.savegame_version != 54 {
+            return Err(format!(
+                "native savegameVersion {} is older than current 54",
+                header.savegame_version
             ));
         }
         Ok(header)
