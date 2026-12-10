@@ -189,15 +189,15 @@ The save-thread compressor entry `FUN_1400d6140` constructs
 input blocks. The public idTech save pipeline uses 256 KiB uncompressed input
 units and 128 KiB compressed output frames with raw DEFLATE and optional
 MD5_BlockChecksum trailers; those constants are now explicit in the physical
-codec while DH2's task selection remains checked against executable evidence. The registered compressor type is `idLZWCompressor`; native
-constants identify a 0x7fff staging block, 9-bit start width, first dictionary
-code 256, 12-bit dictionary maximum and LSB-first bitstream inherited from the
-bitstream compressor. There is no LZW end marker; reset is implicit when the
-4096-entry dictionary fills. The save-thread wrapper supplies physical block
-lengths/ordering around the selected compressor stream, so the codec and outer
-checkpoint file transform remain separate owners. Direct DH2 evidence must
-confirm which registered compressor the task selects at runtime; no public
-engine default is assumed.
+codec while DH2's task selection remains checked against executable evidence. `FUN_1400d6140` selects `idCompressor_Arithmetic` as its outer bitstream and
+`idCompressor_LZSS_ByteAligned` as the inner block codec (the vtable factories
+are `FUN_140158920` and `FUN_140158960`). Arithmetic uses a 16-bit adaptive
+256-symbol model, resets every 16384 bytes, and packs LSB-first bits; LZSS uses
+65,535-byte blocks, 11-bit offsets, 5-bit lengths and a three-byte minimum
+match. The save-thread wrapper supplies physical block lengths/ordering around
+this Arithmetic→LZSS chain, so codec and outer checkpoint records remain
+separate owners. LZW is registered elsewhere as a benchmark/alternate codec,
+not the observed save-thread selection.
 
 ## Native checkpoint stream framing evidence
 
