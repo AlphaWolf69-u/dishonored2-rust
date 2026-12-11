@@ -213,11 +213,11 @@ impl GameplayReplay {
             .as_ref()
             .is_some_and(|mode| matches!(mode, Mode::Replay { events } if events.is_empty()));
         eprintln!(
-            "GAMEPLAY_REPLAY_DIAGNOSTIC_FINAL checked={} expected={} events_empty={} mismatch={}",
+            "GAMEPLAY_REPLAY_DIAGNOSTIC_FINAL checked={} expected={} events_empty={} mismatch={:?}",
             self.checked_expected,
             self.expected.len(),
             events_empty,
-            self.mismatch.is_some()
+            self.mismatch
         );
         if matches!(self.mode.as_ref(), Some(Mode::Replay { .. }))
             && self.mismatch.is_none()
