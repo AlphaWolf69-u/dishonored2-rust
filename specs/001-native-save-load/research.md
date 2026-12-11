@@ -206,7 +206,9 @@ serialized file record, not as a standalone whole-file codec. LZW is registered
 elsewhere as a benchmark/alternate codec, not the observed save-thread
 selection. The first four disk bytes equal `MD5_BlockChecksum(checkpoint.dat[4..])`;
 the remaining outer record contains per-record length/processor framing before
-the Arithmetic→LZSS payload. Replay remains blocked until those records are
+the Arithmetic→LZSS payload. The exact disk record table (remaining type/length
+words and boundaries) is not yet proven; `outer.rs` is a diagnostic probe, not
+a general native-load decoder. Replay remains blocked until those records are
 split and restored.
 
 ## Native checkpoint stream framing evidence

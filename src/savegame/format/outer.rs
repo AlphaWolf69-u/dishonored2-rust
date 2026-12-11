@@ -20,11 +20,14 @@ impl Prefix {
         }
         Ok(Self {
             checksum,
-            uncompressed_size: u32::from_be_bytes(bytes[4..8].try_into().unwrap()),
+            processor_word: u32::from_be_bytes(bytes[4..8].try_into().unwrap()),
         })
     }
 }
 
+/// Diagnostic probe only: the exact disk record boundary is not yet proven.
+/// Do not use this as a general native-load decoder until the processor's
+/// remaining length/type words are recovered.
 pub fn decode_checkpoint(path: &Path) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
     let _prefix = Prefix::parse(&bytes)?;
