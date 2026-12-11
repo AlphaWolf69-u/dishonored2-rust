@@ -222,6 +222,10 @@ impl SaveCoordinator {
             .ok_or("no native save slot selected")?;
         let root = saves.folder.join(format!("SLOT{slot:02}"));
         let document = crate::savegame::document::Slot::read(&root)?;
+        document
+            .checkpoint
+            .decode_native()
+            .map_err(|error| format!("native checkpoint physical decode failed: {error}"))?;
         let map = document
             .header
             .values
