@@ -450,9 +450,9 @@ pub fn inspect_runtime_lifecycles(
         if complete && mode == "actions" {
             let replay_complete = runtime
                 .app
-                .world()
-                .get_resource::<super::gameplay_replay::GameplayReplay>()
-                .is_none_or(|replay| replay.completed());
+                .world_mut()
+                .get_resource_mut::<super::gameplay_replay::GameplayReplay>()
+                .is_none_or(|mut replay| replay.diagnostic_finish());
             complete = replay_complete;
         }
         if complete {
