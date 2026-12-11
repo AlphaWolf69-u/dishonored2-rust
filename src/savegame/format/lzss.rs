@@ -1,8 +1,11 @@
 //! Native byte-aligned idCompressor_LZSS decoder.
-const BLOCK: usize = 65535;
-const OFFSET_BITS: usize = 11;
-const LENGTH_BITS: usize = 5;
-const MIN_MATCH: usize = 3;
+// DH2's idCompressor_LZSS_ByteAligned::Init writes these fields in
+// FUN_140159580: offsetBits=16, lengthBits=8, minMatchWords=4, and the
+// decompression staging buffer is 0x20000 bytes (FUN_140159750).
+const BLOCK: usize = 0x20000;
+const OFFSET_BITS: usize = 16;
+const LENGTH_BITS: usize = 8;
+const MIN_MATCH: usize = 4;
 
 pub fn decode(input: &[u8], expected: usize) -> Result<Vec<u8>, String> {
     let mut bits = Bits::new(input);

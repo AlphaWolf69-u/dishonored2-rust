@@ -197,8 +197,9 @@ codec while DH2's task selection remains checked against executable evidence. `F
 `idCompressor_LZSS_ByteAligned` as the inner block codec (the vtable factories
 are `FUN_140158920` and `FUN_140158960`). Arithmetic uses a 16-bit adaptive
 256-symbol model, resets every 16384 bytes, and packs LSB-first bits; LZSS uses
-65,535-byte blocks, 11-bit offsets, 5-bit lengths and a three-byte minimum
-match. The save-thread wrapper supplies physical block lengths/ordering around
+0x20000-byte blocks, 16-bit offsets, 8-bit lengths and a four-word minimum
+match; these DH2-specific values come from `FUN_140159580`, not the public
+idTech defaults. The save-thread wrapper supplies physical block lengths/ordering around
 this Arithmetic→LZSS chain, so codec and outer checkpoint records remain
 separate owners. `FUN_1400d6140` is invoked by `FUN_1400d5a50` for each
 serialized file record, not as a standalone whole-file codec. LZW is registered
