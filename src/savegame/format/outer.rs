@@ -27,7 +27,7 @@ impl Prefix {
 
 pub fn decode_checkpoint(path: &Path) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    let prefix = Prefix::parse(&bytes)?;
+    let _prefix = Prefix::parse(&bytes)?;
     let arithmetic = crate::savegame::format::arithmetic::decode_available(&bytes[4..])?;
     let decoded =
         if arithmetic.len() % 2 == 0 && arithmetic.chunks_exact(2).all(|word| word[0] == 0) {
