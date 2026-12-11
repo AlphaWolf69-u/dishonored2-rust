@@ -20,13 +20,13 @@ impl Header {
 
     pub fn encode_prefix(&self) -> [u8; Self::SIZE] {
         let mut bytes = [0u8; Self::SIZE];
-        bytes[0..4].copy_from_slice(&self.magic.to_le_bytes());
-        bytes[4..8].copy_from_slice(&self.savegame_version.to_le_bytes());
-        bytes[8..12].copy_from_slice(&self.game_version.to_le_bytes());
-        bytes[16..20].copy_from_slice(&self.build_flags.to_le_bytes());
-        bytes[60..64].copy_from_slice(&self.map_count.to_le_bytes());
-        bytes[64..68].copy_from_slice(&self.compatibility_flags.to_le_bytes());
-        bytes[72..76].copy_from_slice(&self.extension_version.to_le_bytes());
+        bytes[0..4].copy_from_slice(&self.magic.to_be_bytes());
+        bytes[4..8].copy_from_slice(&self.savegame_version.to_be_bytes());
+        bytes[8..12].copy_from_slice(&self.game_version.to_be_bytes());
+        bytes[16..20].copy_from_slice(&self.build_flags.to_be_bytes());
+        bytes[60..64].copy_from_slice(&self.map_count.to_be_bytes());
+        bytes[64..68].copy_from_slice(&self.compatibility_flags.to_be_bytes());
+        bytes[72..76].copy_from_slice(&self.extension_version.to_be_bytes());
         bytes
     }
 
@@ -34,7 +34,7 @@ impl Header {
         if bytes.len() < Self::SIZE {
             return Err("checkpoint stream header is truncated".into());
         }
-        let word = |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+        let word = |offset| u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap());
         let header = Self {
             magic: word(0),
             savegame_version: word(4),

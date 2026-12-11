@@ -40,13 +40,13 @@ impl Stream {
 
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         let mut out = self.header.encode_prefix().to_vec();
-        out.extend(self.values.iter().flat_map(|value| value.to_le_bytes()));
+        out.extend(self.values.iter().flat_map(|value| value.to_be_bytes()));
         for block in &self.fixed_blocks {
             write_blob(&mut out, block)?;
         }
         let count =
             u32::try_from(self.sections.len()).map_err(|_| "too many checkpoint sections")?;
-        out.extend(count.to_le_bytes());
+        out.extend(count.to_be_bytes());
         for section in &self.sections {
             write_blob(&mut out, section)?;
         }
@@ -56,7 +56,7 @@ impl Stream {
 
 fn write_blob(out: &mut Vec<u8>, blob: &[u8]) -> Result<(), String> {
     let length = u32::try_from(blob.len()).map_err(|_| "checkpoint blob is too large")?;
-    out.extend(length.to_le_bytes());
+    out.extend(length.to_be_bytes());
     out.extend(blob);
     Ok(())
 }
@@ -70,7 +70,7 @@ impl<'a> Reader<'a> {
             .cursor
             .checked_add(4)
             .ok_or("checkpoint cursor overflow")?;
-        let value = u32::from_le_bytes(
+        let value = u32::from_be_bytes(
             self.bytes
                 .get(self.cursor..end)
                 .ok_or("checkpoint framing truncated")?
