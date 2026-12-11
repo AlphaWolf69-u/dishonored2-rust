@@ -14,6 +14,10 @@ pub struct Stream {
 }
 
 impl Stream {
+    pub fn parse_opaque(bytes: &[u8]) -> Result<Header, String> {
+        Header::parse(bytes)
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let header = Header::parse(bytes)?;
         let mut reader = Reader {

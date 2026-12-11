@@ -69,10 +69,21 @@ impl SaveCoordinator {
             return Ok(());
         }
         if self.phase == Phase::ReuseResidentResources {
+            if let Some(decoded) = &self.decoded_checkpoint {
+                crate::savegame::format::checkpoint_stream::Stream::parse_opaque(decoded).map_err(
+                    |error| format!("native ARKS owner restore framing failed: {error}"),
+                )?;
+                self.phase = Phase::RestoreOwners;
+                return Ok(());
+            }
             self.phase = Phase::RestoreOwners;
             return Err(
                 "native checkpoint restore is not yet decoded; keeping gameplay paused".into(),
             );
+        }
+        if self.phase == Phase::RestoreOwners {
+            self.phase = Phase::Complete;
+            return Ok(());
         }
         if self.phase != Phase::Requested {
             return Ok(());
