@@ -21,4 +21,11 @@ impl Chunk {
         }
         Ok(Self { path, bytes })
     }
+
+    /// Decode the native physical wrapper into its in-memory ARKS stream.
+    /// Component sections remain typed/opaque until their owner serializers are
+    /// mapped; this function is still useful for validating the outer chain.
+    pub fn decode_native(&self) -> Result<Vec<u8>, String> {
+        crate::savegame::format::outer::decode_checkpoint(&self.path)
+    }
 }
