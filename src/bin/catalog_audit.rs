@@ -100,6 +100,55 @@ fn run() -> Result<()> {
         return Err("Usage: catalog-audit <summary|verify|verify-levels|find|extract> <Dishonored2/base> [query] [output]".into());
     }
     let base = Path::new(&args[2]);
+    if args[1] == "decode-lzss" {
+        let input = Path::new(
+            args.get(3)
+                .ok_or("decode-lzss requires Arithmetic output")?,
+        );
+        let expected: usize = args
+            .get(4)
+            .ok_or("decode-lzss requires expected output bytes")?
+            .parse()
+            .map_err(|_| "invalid expected output bytes")?;
+        let output = Path::new(args.get(5).ok_or("decode-lzss requires output path")?);
+        let bytes = std::fs::read(input)?;
+        let decoded = dishonored2_rust::savegame::format::lzss::decode(&bytes, expected)?;
+        std::fs::write(output, decoded)?;
+        println!("decoded_lzss={expected} output={}", output.display());
+        return Ok(());
+    }
+    if args[1] == "decode-native" {
+        let path = Path::new(args.get(3).ok_or("decode-native requires checkpoint.dat")?);
+        let arithmetic_bytes: usize = args
+            .get(4)
+            .ok_or("decode-native requires arithmetic output bytes")?
+            .parse()
+            .map_err(|_| "invalid arithmetic output bytes")?;
+        let input_offset: usize = args
+            .get(5)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(4);
+        let input_bytes: Option<usize> = args.get(6).and_then(|value| value.parse().ok());
+        let bytes = std::fs::read(path)?;
+        let input_end = input_bytes
+            .map_or(bytes.len(), |length| input_offset.saturating_add(length))
+            .min(bytes.len());
+        let decoded = dishonored2_rust::savegame::format::arithmetic::decode(
+            &bytes[input_offset..input_end],
+            arithmetic_bytes,
+        )?;
+        let output = Path::new(
+            args.get(7)
+                .or_else(|| args.get(5))
+                .ok_or("decode-native requires output path")?,
+        );
+        std::fs::write(output, decoded)?;
+        println!(
+            "decoded_arithmetic={arithmetic_bytes} output={}",
+            output.display()
+        );
+        return Ok(());
+    }
     if args[1] == "checksum" {
         let path = Path::new(args.get(3).ok_or("checksum requires a file")?);
         let bytes = std::fs::read(path)?;
