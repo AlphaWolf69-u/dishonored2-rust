@@ -84,6 +84,7 @@ pub fn inspect_runtime_lifecycles(
             | "audio"
             | "music"
             | "actions"
+            | "replay"
             | "objectives"
             | "paused-exit"
             | "loading-audio"
@@ -264,6 +265,13 @@ pub fn inspect_runtime_lifecycles(
                             )?);
                         }
                         complete = actions.as_mut().unwrap().poll(runtime.app.world_mut())?;
+                    }
+                    "replay" if playing => {
+                        complete = runtime
+                            .app
+                            .world_mut()
+                            .get_resource_mut::<super::gameplay_replay::GameplayReplay>()
+                            .is_some_and(|mut replay| replay.diagnostic_finish());
                     }
                     "ui-transition" => {
                         complete = ui_transition
