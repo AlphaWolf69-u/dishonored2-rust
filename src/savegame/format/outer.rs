@@ -1,14 +1,10 @@
-//! Outer native checkpoint file record prefix.
-//!
-//! `idSaveGameThread::Save` writes an integrity word before each physical file;
-//! checkpoint.dat's first word is MD5_BlockChecksum over the remaining bytes.
-//! The next native record word is retained as a physical stream prefix rather
-//! than interpreted as a guessed serializer field.
+//! Outer native checkpoint file record prefix and decode pipeline.
+use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefix {
     pub checksum: u32,
-    pub payload_word: u32,
+    pub uncompressed_size: u32,
 }
 
 impl Prefix {
@@ -24,7 +20,14 @@ impl Prefix {
         }
         Ok(Self {
             checksum,
-            payload_word: u32::from_be_bytes(bytes[4..8].try_into().unwrap()),
+            uncompressed_size: u32::from_be_bytes(bytes[4..8].try_into().unwrap()),
         })
     }
+}
+
+pub fn decode_checkpoint(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let prefix = Prefix::parse(&bytes)?;
+    let arithmetic = crate::savegame::format::arithmetic::decode_available(&bytes[8..])?;
+    crate::savegame::format::lzss::decode(&arithmetic, prefix.uncompressed_size as usize)
 }
