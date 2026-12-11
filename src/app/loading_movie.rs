@@ -26,6 +26,7 @@ pub(super) struct Movie {
     completed: bool,
     continued: bool,
     reported: bool,
+    mission_summary: String,
 }
 impl Movie {
     pub fn load(screen: (i32, i32), map: &str, generation: u64) -> Result<Self, String> {
@@ -53,6 +54,7 @@ impl Movie {
             int(info, "m_missionIndex", -1),
             translate(info, "m_missionName")
         );
+        let mission_summary = translate(&edit, "m_missionSummary");
         let layout = match atom(info, "m_layoutType").unwrap_or("ARK_UI_LOADSCREEN_TYPE_DEFAULT") {
             "ARK_UI_LOADSCREEN_TYPE_DEFAULT" | "0" => 0,
             "ARK_UI_LOADSCREEN_TYPE_NO_TIPS" | "1" => 1,
@@ -83,7 +85,7 @@ impl Movie {
             )?;
             player.set_value(
                 "loadingData.missionSummary",
-                translate(info, "m_missionSummary").as_str().into(),
+                mission_summary.as_str().into(),
             )?;
             player.set_value(
                 "loadingData.mapImage",
@@ -142,9 +144,26 @@ impl Movie {
             completed: false,
             continued: false,
             reported: false,
+            mission_summary,
         })
     }
-    pub fn frame(&mut self, dt: f64, progress: f64, ready: bool) -> Result<Frame, String> {
+    pub fn frame(
+        &mut self,
+        dt: f64,
+        progress: f64,
+        ready: bool,
+        shader_compiling: bool,
+    ) -> Result<Frame, String> {
+        self.player
+            .set_value(
+                "loadingData.missionSummary",
+                if shader_compiling {
+                    format!("{}\n\nPreparing shaders...", self.mission_summary).into()
+                } else {
+                    self.mission_summary.clone().into()
+                },
+            )
+            .map_err(|error| self.player.describe(&error))?;
         if ready && !self.completed {
             if self.wait {
                 self.player

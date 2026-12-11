@@ -199,7 +199,10 @@ impl GameplayReplay {
     }
 
     pub(super) fn completed(&self) -> bool {
-        self.reported || self.mismatch.is_some()
+        match self.mode.as_ref() {
+            Some(Mode::Replay { .. }) => self.reported || self.mismatch.is_some(),
+            _ => true,
+        }
     }
 
     pub(super) fn frame_events(
