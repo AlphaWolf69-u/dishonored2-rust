@@ -229,6 +229,9 @@ impl SaveCoordinator {
             })?;
             crate::savegame::format::checkpoint_stream::Stream::parse_opaque(&bytes)
                 .map_err(|error| format!("replay native checkpoint fixture: {error}"))?;
+            if let Some(map) = std::env::var_os("DH2_GAMEPLAY_REPLAY_MAP") {
+                super::request_level(map.to_string_lossy().into_owned());
+            }
             self.decoded_checkpoint = Some(bytes);
             self.phase = Phase::Complete;
             return Ok(());
