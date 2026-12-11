@@ -223,6 +223,16 @@ impl SaveCoordinator {
     }
 
     fn begin_load(&mut self) -> Result<(), String> {
+        if let Some(path) = std::env::var_os("DH2_GAMEPLAY_REPLAY_CHECKPOINT") {
+            let bytes = std::fs::read(&path).map_err(|error| {
+                format!("{}: {error}", std::path::PathBuf::from(&path).display())
+            })?;
+            crate::savegame::format::checkpoint_stream::Stream::parse_opaque(&bytes)
+                .map_err(|error| format!("replay native checkpoint fixture: {error}"))?;
+            self.decoded_checkpoint = Some(bytes);
+            self.phase = Phase::Complete;
+            return Ok(());
+        }
         let saves =
             crate::gameplay::save_list::Saves::locate().ok_or("save directory unavailable")?;
         let headers = crate::gameplay::save_list::system_list(
