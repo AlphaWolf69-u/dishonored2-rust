@@ -30,6 +30,7 @@ pub(super) struct GameplayReplay {
     save_slot: Option<i32>,
     load_requested: bool,
     load_completed: bool,
+    last_event_tick: u64,
 }
 
 enum Mode {
@@ -190,6 +191,7 @@ impl GameplayReplay {
         self.checkpointed_tick = 0;
         self.mismatch = None;
         self.reported = false;
+        self.last_event_tick = 0;
         let marker = if arm { "S" } else { "X" };
         let _ = writeln!(writer, "{marker} 0");
         let _ = writer.flush();
@@ -230,6 +232,9 @@ impl GameplayReplay {
                 armed: true,
             }) => {
                 self.tick = self.tick.wrapping_add(1);
+                if !sampled.is_empty() {
+                    self.last_event_tick = self.tick;
+                }
                 for event in &sampled {
                     if let Err(error) = writeln!(
                         writer,
@@ -275,9 +280,11 @@ impl GameplayReplay {
                 writer,
                 armed: true,
             }) => {
-                if let Err(error) = writeln!(writer, "C {} {}", self.tick, hex_hash(&hash)) {
-                    self.mismatch
-                        .get_or_insert_with(|| format!("gameplay checkpoint write: {error}"));
+                if self.last_event_tick == 0 || self.tick <= self.last_event_tick {
+                    if let Err(error) = writeln!(writer, "C {} {}", self.tick, hex_hash(&hash)) {
+                        self.mismatch
+                            .get_or_insert_with(|| format!("gameplay checkpoint write: {error}"));
+                    }
                 }
                 let _ = writer.flush();
             }
