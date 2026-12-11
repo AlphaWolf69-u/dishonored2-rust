@@ -4,7 +4,7 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefix {
     pub checksum: u32,
-    pub uncompressed_size: u32,
+    pub processor_word: u32,
 }
 
 impl Prefix {
