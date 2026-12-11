@@ -28,6 +28,19 @@ impl Prefix {
 pub fn decode_checkpoint(path: &Path) -> Result<Vec<u8>, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
     let prefix = Prefix::parse(&bytes)?;
-    let arithmetic = crate::savegame::format::arithmetic::decode_available(&bytes[8..])?;
-    crate::savegame::format::lzss::decode(&arithmetic, prefix.uncompressed_size as usize)
+    let arithmetic = crate::savegame::format::arithmetic::decode_available(&bytes[4..])?;
+    let decoded =
+        if arithmetic.len() % 2 == 0 && arithmetic.chunks_exact(2).all(|word| word[0] == 0) {
+            arithmetic
+                .chunks_exact(2)
+                .map(|word| word[1])
+                .collect::<Vec<_>>()
+        } else {
+            arithmetic
+        };
+    let marker = decoded
+        .windows(4)
+        .position(|bytes| bytes == b"ARKS")
+        .ok_or("native ARKS marker absent after outer decode")?;
+    Ok(decoded[marker..].to_vec())
 }

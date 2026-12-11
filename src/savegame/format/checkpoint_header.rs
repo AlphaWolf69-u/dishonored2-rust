@@ -34,7 +34,15 @@ impl Header {
         if bytes.len() < Self::SIZE {
             return Err("checkpoint stream header is truncated".into());
         }
-        let word = |offset| u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap());
+        let little = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) == Self::MAGIC;
+        let word = |offset| {
+            let raw = bytes[offset..offset + 4].try_into().unwrap();
+            if little {
+                u32::from_le_bytes(raw)
+            } else {
+                u32::from_be_bytes(raw)
+            }
+        };
         let header = Self {
             magic: word(0),
             savegame_version: word(4),
