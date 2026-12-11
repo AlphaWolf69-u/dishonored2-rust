@@ -31,6 +31,7 @@ pub(super) struct GameplayReplay {
     load_requested: bool,
     load_completed: bool,
     last_event_tick: u64,
+    checked_expected: usize,
 }
 
 enum Mode {
@@ -192,6 +193,7 @@ impl GameplayReplay {
         self.mismatch = None;
         self.reported = false;
         self.last_event_tick = 0;
+        self.checked_expected = 0;
         let marker = if arm { "S" } else { "X" };
         let _ = writeln!(writer, "{marker} 0");
         let _ = writer.flush();
@@ -258,7 +260,21 @@ impl GameplayReplay {
             }
             Some(Mode::Replay { events }) => {
                 self.tick = self.tick.wrapping_add(1);
-                events.remove(&self.tick).unwrap_or_default()
+                let output = events.remove(&self.tick).unwrap_or_default();
+                if !self.reported
+                    && self.mismatch.is_none()
+                    && events.is_empty()
+                    && self.checked_expected == self.expected.len()
+                    && self
+                        .expected
+                        .keys()
+                        .next_back()
+                        .is_some_and(|last| self.tick >= *last)
+                {
+                    self.reported = true;
+                    eprintln!("GAMEPLAY_REPLAY_PASS checkpoints={}", self.expected.len());
+                }
+                output
             }
             None => sampled,
         }
@@ -294,7 +310,9 @@ impl GameplayReplay {
             Some(Mode::Record { armed: false, .. }) => {}
             Some(Mode::Replay { .. }) => {
                 if let Some(expected) = self.expected.get(&self.tick) {
-                    if expected != &hash {
+                    if expected == &hash {
+                        self.checked_expected += 1;
+                    } else {
                         let message = format!(
                             "gameplay replay mismatch tick={} expected={} actual={}",
                             self.tick,
