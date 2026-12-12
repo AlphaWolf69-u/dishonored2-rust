@@ -146,35 +146,38 @@ impl FogLookupPass {
             immediate_size: 0,
         });
         let pipelines = std::array::from_fn(|i| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("fog curve blend or override"),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
-                },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(if i == 0 {
-                        "blend_fog_lookup"
-                    } else {
-                        "override_fog_lookup"
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("fog curve blend or override"),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(if i == 0 {
+                            "blend_fog_lookup"
+                        } else {
+                            "override_fog_lookup"
+                        }),
+                        compilation_options: default(),
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::R16Float,
+                            blend: None,
+                            write_mask: ColorWrites::RED,
+                        })],
                     }),
-                    compilation_options: default(),
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::R16Float,
-                        blend: None,
-                        write_mask: ColorWrites::RED,
-                    })],
-                }),
-                primitive: default(),
-                depth_stencil: None,
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            })
+                    primitive: default(),
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
         });
         Self {
             curves,

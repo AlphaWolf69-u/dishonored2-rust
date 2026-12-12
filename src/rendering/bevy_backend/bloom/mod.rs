@@ -54,31 +54,34 @@ impl BloomUpsamplePass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("bloom upsample"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &program,
-                entry_point: Some("bloom_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("bloom upsample"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &program,
+                    entry_point: Some("bloom_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &program,
+                    entry_point: Some("bloom_fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &program,
-                entry_point: Some("bloom_fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Self {
             shared: std::sync::Arc::new(BloomPipeline {
                 layout,

@@ -198,31 +198,34 @@ impl AreaFogPass {
             crate::render_state::blend_state(&radiance_state).targets[0]
                 .ok_or("area fog has no colour output")?,
         )?;
-        let radiance = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("area fog radiance"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("area_vertex"),
-                compilation_options: default(),
-                buffers: &[],
+        let radiance = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("area fog radiance"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("area_vertex"),
+                    compilation_options: default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some("area_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::Rgba16Float,
+                        blend: radiance_blend,
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                primitive: default(),
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some("area_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::Rgba16Float,
-                    blend: radiance_blend,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: default(),
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         // 307530 uses half resolution here independently of r_downsampleQuality.
         let size = ((extents.full + UVec2::ONE) >> 1u32).max(UVec2::splat(4));
         Ok(Self {
@@ -300,39 +303,42 @@ impl AreaFogPass {
                         .0
                         .get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])
                         .map_err(|e| e.to_string())?;
-                    let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                        label: Some("area fog interval geometry"),
-                        layout: Some(&self.pipeline_layout),
-                        vertex: RawVertexState {
-                            module: &self.module,
-                            entry_point: Some("area_interval_vertex"),
-                            compilation_options: default(),
-                            buffers: &[RawVertexBufferLayout {
-                                array_stride: vertex_layout.array_stride,
-                                step_mode: vertex_layout.step_mode,
-                                attributes: &vertex_layout.attributes,
-                            }],
+                    let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+                        device,
+                        &RawRenderPipelineDescriptor {
+                            label: Some("area fog interval geometry"),
+                            layout: Some(&self.pipeline_layout),
+                            vertex: RawVertexState {
+                                module: &self.module,
+                                entry_point: Some("area_interval_vertex"),
+                                compilation_options: default(),
+                                buffers: &[RawVertexBufferLayout {
+                                    array_stride: vertex_layout.array_stride,
+                                    step_mode: vertex_layout.step_mode,
+                                    attributes: &vertex_layout.attributes,
+                                }],
+                            },
+                            fragment: Some(RawFragmentState {
+                                module: &self.module,
+                                entry_point: Some("area_interval_fragment"),
+                                compilation_options: default(),
+                                targets: &[Some(ColorTargetState {
+                                    format: TextureFormat::Rgba16Float,
+                                    blend: self.interval_blend,
+                                    write_mask: ColorWrites::ALL,
+                                })],
+                            }),
+                            primitive: PrimitiveState {
+                                front_face: FrontFace::Ccw,
+                                cull_mode: None,
+                                ..default()
+                            },
+                            depth_stencil: None,
+                            multisample: default(),
+                            multiview_mask: None,
+                            cache: None,
                         },
-                        fragment: Some(RawFragmentState {
-                            module: &self.module,
-                            entry_point: Some("area_interval_fragment"),
-                            compilation_options: default(),
-                            targets: &[Some(ColorTargetState {
-                                format: TextureFormat::Rgba16Float,
-                                blend: self.interval_blend,
-                                write_mask: ColorWrites::ALL,
-                            })],
-                        }),
-                        primitive: PrimitiveState {
-                            front_face: FrontFace::Ccw,
-                            cull_mode: None,
-                            ..default()
-                        },
-                        depth_stencil: None,
-                        multisample: default(),
-                        multiview_mask: None,
-                        cache: None,
-                    });
+                    );
                     let index = self.pipelines.len();
                     self.pipelines.push(pipeline);
                     self.keys.insert(mesh.layout.clone(), index);

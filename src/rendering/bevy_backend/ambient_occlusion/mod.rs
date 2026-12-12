@@ -173,27 +173,30 @@ impl HbaoPass {
                 label: Some(name),
                 source: ShaderSource::Wgsl(source.into()),
             });
-            let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(name),
-                layout: Some(&layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("ao_vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
+            let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("ao_vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: default(),
+                        targets,
+                    }),
+                    primitive: default(),
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: default(),
-                    targets,
-                }),
-                primitive: default(),
-                depth_stencil: None,
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            );
             Stage { pipeline, inputs }
         };
         let linear_stage = stage(

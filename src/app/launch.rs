@@ -26,6 +26,23 @@ where
     move |world| callback(world).map_err(Into::into)
 }
 
+fn finish_shader_preparation(
+    time: Res<Time>,
+    mut elapsed: Local<f32>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if !crate::env_present!("DH2_SHADER_PREPARE")
+        || !crate::env_present!("DH2_SHADER_LOADING_COMPLETE")
+    {
+        return;
+    }
+    *elapsed += time.delta_secs();
+    if *elapsed >= 3.0 {
+        info!("offline shader preparation complete");
+        exit.write(AppExit::Success);
+    }
+}
+
 /// Host root for the immutable archive namespace. Declared before App so its
 /// world and workers release their leases before this session root retires.
 pub(super) struct CatalogSession(pub(super) u64);
@@ -142,8 +159,13 @@ pub(super) fn build(
         level.world, level.entities, level.tome, level.physics
     );
     let mut app = App::new();
-    // bevy_backend: the original ships compiled shaders; the D3D12 backend
-    // keeps the bytecode it compiles here for later runs (vendored wgpu-hal).
+    // bevy_backend: the original ships compiled shaders. The cache remains a
+    // loading-phase input. The backend rejects a cache miss after loading is
+    // complete instead of compiling on a gameplay thread.
+    // SAFETY: set before the renderer and its threads start.
+    unsafe {
+        env::remove_var("DH2_SHADER_LOADING_COMPLETE");
+    }
     if env::var_os("DH2_SHADER_CACHE_DIR").is_none() {
         // SAFETY: set before the renderer and its threads start.
         unsafe {
@@ -151,6 +173,16 @@ pub(super) fn build(
                 "DH2_SHADER_CACHE_DIR",
                 crate::platform::home::home().cache_dir().join("shaders"),
             );
+        }
+    }
+    if env::var_os("DH2_SHADER_SHIPPED_CACHE_DIR").is_none() {
+        let shipped =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/shaders/dx12-cache");
+        if shipped.is_dir() {
+            // SAFETY: set before renderer threads start.
+            unsafe {
+                env::set_var("DH2_SHADER_SHIPPED_CACHE_DIR", shipped);
+            }
         }
     }
     let compute_threads = env::var("DH2_COMPUTE_THREADS")
@@ -1113,6 +1145,9 @@ pub(super) fn build(
         level,
         base_for_loading,
     )?;
+    if crate::env_present!("DH2_SHADER_PREPARE") {
+        app.add_systems(Update, finish_shader_preparation);
+    }
     super::load_timing::mark("app built");
     Ok(super::offscreen_runtime::Runtime::new(
         app,
@@ -1160,4 +1195,64 @@ pub fn main() {
         std::process::exit(1);
     }
     crate::platform::client_diagnostics::record("Game client exited normally");
+}
+
+/// Run the production loading path as an offline shader preparation job.
+///
+/// The preparation executable shares the real app builder and loading
+/// schedules with the game. It differs only in its host mode and in the
+/// renderer admission flag that permits the preparation job to write missing
+/// records while it walks the loading and warmup paths.
+pub fn prepare_shaders() {
+    if let Err(error) = prepare_shaders_inner() {
+        eprintln!("Shader preparation failed: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
+    env::set_var("DH2_SHADER_PREPARE", "1");
+    env::set_var("DH2_BENCHMARK_OFFSCREEN", "1");
+    if env::var_os("DH2_BENCHMARK_SECONDS").is_none() {
+        env::set_var("DH2_BENCHMARK_SECONDS", "3");
+    }
+    if env::var_os("DH2_BENCHMARK_WARMUP_SECONDS").is_none() {
+        env::set_var("DH2_BENCHMARK_WARMUP_SECONDS", "0");
+    }
+    let Some(base) = crate::platform::game_folder::game_base_or_ask()? else {
+        return Err("shader preparation requires an installed game base".into());
+    };
+    let requested = env::var("DH2_SHADER_PREPARE_LEVEL")
+        .unwrap_or_else(|_| crate::assets::level::DEFAULT_LEVEL.to_owned());
+    let size = env::var("DH2_BENCHMARK_SIZE").unwrap_or_else(|_| "1920x1080".to_owned());
+    let (width, height) = size
+        .split_once('x')
+        .ok_or("DH2_BENCHMARK_SIZE must be WIDTHxHEIGHT")?;
+    let extent = UVec2::new(width.parse()?, height.parse()?);
+    if extent.min_element() == 0 {
+        return Err("shader preparation dimensions must be positive".into());
+    }
+    let mut runtime = build(
+        base,
+        requested,
+        HostMode::Offscreen {
+            extent,
+            pipelined: true,
+        },
+    )?;
+    while runtime.app.plugins_state() == bevy::app::PluginsState::Adding {
+        bevy::tasks::tick_global_task_pools_on_main_thread();
+        std::thread::yield_now();
+    }
+    runtime.app.finish();
+    runtime.app.cleanup();
+    loop {
+        match runtime.step().map_err(std::io::Error::other)? {
+            None => {}
+            Some(bevy::app::AppExit::Success) => return Ok(()),
+            Some(bevy::app::AppExit::Error(code)) => {
+                return Err(format!("shader preparation exited with error code {code}").into());
+            }
+        }
+    }
 }

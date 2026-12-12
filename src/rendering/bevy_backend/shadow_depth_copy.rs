@@ -52,35 +52,38 @@ impl ShadowDepthCopy {
                 .into(),
             ),
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("depthCopy viewport transfer"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: PrimitiveState {
-                front_face: if raster.front_counter_clockwise {
-                    FrontFace::Ccw
-                } else {
-                    FrontFace::Cw
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("depthCopy viewport transfer"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
                 },
-                cull_mode: None,
-                ..Default::default()
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: PrimitiveState {
+                    front_face: if raster.front_counter_clockwise {
+                        FrontFace::Ccw
+                    } else {
+                        FrontFace::Cw
+                    },
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(depth),
+                multisample: MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            depth_stencil: Some(depth),
-            multisample: MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let sampler = device.create_sampler(&SamplerDescriptor {
             label: Some("depthCopy POINT sampler"),
             address_mode_u: AddressMode::ClampToEdge,

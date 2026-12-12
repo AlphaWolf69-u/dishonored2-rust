@@ -62,50 +62,53 @@ impl UnderwaterStencilPass {
         let make = |format| -> Result<[RenderPipeline; 2], String> {
             let depth = super::pipeline_state::depth_stencil_gpu(&prepared, format)?;
             Ok(std::array::from_fn(|index| {
-                device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                    label: Some("underwater stencil"),
-                    layout: None,
-                    vertex: RawVertexState {
-                        module: &shader,
-                        entry_point: Some("vertex"),
-                        compilation_options: default(),
-                        buffers: &[RawVertexBufferLayout {
-                            array_stride: 20,
-                            step_mode: VertexStepMode::Vertex,
-                            attributes: &[
-                                VertexAttribute {
-                                    format: VertexFormat::Float32x3,
-                                    offset: 0,
-                                    shader_location: 0,
-                                },
-                                VertexAttribute {
-                                    format: VertexFormat::Float32x2,
-                                    offset: 12,
-                                    shader_location: 1,
-                                },
-                            ],
-                        }],
-                    },
-                    fragment: Some(RawFragmentState {
-                        module: &shader,
-                        entry_point: Some(if index == 0 {
-                            "ocean_fragment"
-                        } else {
-                            "volume_fragment"
+                crate::rendering::bevy_backend::pipeline_preparation::render(
+                    device,
+                    &RawRenderPipelineDescriptor {
+                        label: Some("underwater stencil"),
+                        layout: None,
+                        vertex: RawVertexState {
+                            module: &shader,
+                            entry_point: Some("vertex"),
+                            compilation_options: default(),
+                            buffers: &[RawVertexBufferLayout {
+                                array_stride: 20,
+                                step_mode: VertexStepMode::Vertex,
+                                attributes: &[
+                                    VertexAttribute {
+                                        format: VertexFormat::Float32x3,
+                                        offset: 0,
+                                        shader_location: 0,
+                                    },
+                                    VertexAttribute {
+                                        format: VertexFormat::Float32x2,
+                                        offset: 12,
+                                        shader_location: 1,
+                                    },
+                                ],
+                            }],
+                        },
+                        fragment: Some(RawFragmentState {
+                            module: &shader,
+                            entry_point: Some(if index == 0 {
+                                "ocean_fragment"
+                            } else {
+                                "volume_fragment"
+                            }),
+                            compilation_options: default(),
+                            targets: &[],
                         }),
-                        compilation_options: default(),
-                        targets: &[],
-                    }),
-                    primitive: PrimitiveState {
-                        front_face,
-                        cull_mode,
-                        ..default()
+                        primitive: PrimitiveState {
+                            front_face,
+                            cull_mode,
+                            ..default()
+                        },
+                        depth_stencil: Some(depth.clone()),
+                        multisample: default(),
+                        multiview_mask: None,
+                        cache: None,
                     },
-                    depth_stencil: Some(depth.clone()),
-                    multisample: default(),
-                    multiview_mask: None,
-                    cache: None,
-                })
+                )
             }))
         };
         let first = make(formats[0])?;

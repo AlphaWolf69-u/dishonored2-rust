@@ -222,39 +222,42 @@ impl WaterDepthProgram {
         vertices: &bevy::mesh::VertexBufferLayout,
     ) -> RenderPipeline {
         let motion_targets = [Some(self.motion.clone())];
-        device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("rigid water depth"),
-            layout: Some(&self.layout),
-            vertex: RawVertexState {
-                module: &self.module,
-                entry_point: Some(if self.world_inputs.is_some() {
-                    "water_world_depth_vertex"
-                } else {
-                    "water_depth_vertex"
-                }),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: vertices.array_stride,
-                    step_mode: vertices.step_mode,
-                    attributes: &vertices.attributes,
-                }],
-            },
-            fragment: if self.alpha_depth {
-                None
-            } else {
-                Some(RawFragmentState {
+        crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("rigid water depth"),
+                layout: Some(&self.layout),
+                vertex: RawVertexState {
                     module: &self.module,
-                    entry_point: Some("water_depth_fragment"),
+                    entry_point: Some(if self.world_inputs.is_some() {
+                        "water_world_depth_vertex"
+                    } else {
+                        "water_depth_vertex"
+                    }),
                     compilation_options: default(),
-                    targets: &motion_targets,
-                })
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: vertices.array_stride,
+                        step_mode: vertices.step_mode,
+                        attributes: &vertices.attributes,
+                    }],
+                },
+                fragment: if self.alpha_depth {
+                    None
+                } else {
+                    Some(RawFragmentState {
+                        module: &self.module,
+                        entry_point: Some("water_depth_fragment"),
+                        compilation_options: default(),
+                        targets: &motion_targets,
+                    })
+                },
+                primitive: self.primitive,
+                depth_stencil: Some(self.depth.clone()),
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            primitive: self.primitive,
-            depth_stencil: Some(self.depth.clone()),
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        )
     }
 
     pub fn parameter_binding(&self, device: &RenderDevice, buffer: &Buffer) -> BindGroup {

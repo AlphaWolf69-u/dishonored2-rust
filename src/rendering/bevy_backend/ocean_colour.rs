@@ -339,55 +339,58 @@ impl OceanColourProgram {
             write_mask: ColorWrites::from_bits_truncate(u32::from(target.write_mask)),
         })];
         let pipeline = |topology| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("ocean colour"),
-                layout: Some(&layout),
-                vertex: RawVertexState {
-                    module: &shader,
-                    entry_point: Some("ocean_colour_vertex"),
-                    compilation_options: default(),
-                    buffers: &[RawVertexBufferLayout {
-                        array_stride: 8,
-                        step_mode: VertexStepMode::Vertex,
-                        attributes: &[VertexAttribute {
-                            format: VertexFormat::Float32x2,
-                            offset: 0,
-                            shader_location: 0,
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("ocean colour"),
+                    layout: Some(&layout),
+                    vertex: RawVertexState {
+                        module: &shader,
+                        entry_point: Some("ocean_colour_vertex"),
+                        compilation_options: default(),
+                        buffers: &[RawVertexBufferLayout {
+                            array_stride: 8,
+                            step_mode: VertexStepMode::Vertex,
+                            attributes: &[VertexAttribute {
+                                format: VertexFormat::Float32x2,
+                                offset: 0,
+                                shader_location: 0,
+                            }],
                         }],
-                    }],
-                },
-                fragment: Some(RawFragmentState {
-                    module: &shader,
-                    entry_point: Some(if view_exposure {
-                        "ocean_colour_fragment_with_exposure"
-                    } else {
-                        "ocean_colour_fragment"
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &shader,
+                        entry_point: Some(if view_exposure {
+                            "ocean_colour_fragment_with_exposure"
+                        } else {
+                            "ocean_colour_fragment"
+                        }),
+                        compilation_options: default(),
+                        targets: &colour,
                     }),
-                    compilation_options: default(),
-                    targets: &colour,
-                }),
-                primitive: PrimitiveState {
-                    topology,
-                    strip_index_format: if topology == PrimitiveTopology::TriangleStrip {
-                        Some(IndexFormat::Uint16)
-                    } else {
-                        None
+                    primitive: PrimitiveState {
+                        topology,
+                        strip_index_format: if topology == PrimitiveTopology::TriangleStrip {
+                            Some(IndexFormat::Uint16)
+                        } else {
+                            None
+                        },
+                        front_face,
+                        cull_mode,
+                        unclipped_depth: !raster.depth_clip,
+                        polygon_mode: if raster.fill_mode == 2 {
+                            PolygonMode::Line
+                        } else {
+                            PolygonMode::Fill
+                        },
+                        ..default()
                     },
-                    front_face,
-                    cull_mode,
-                    unclipped_depth: !raster.depth_clip,
-                    polygon_mode: if raster.fill_mode == 2 {
-                        PolygonMode::Line
-                    } else {
-                        PolygonMode::Fill
-                    },
-                    ..default()
+                    depth_stencil: Some(depth.clone()),
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                depth_stencil: Some(depth.clone()),
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         Ok(Self {
             parameters,

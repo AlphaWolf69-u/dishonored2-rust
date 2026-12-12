@@ -110,14 +110,17 @@ impl OceanWaves {
                 include_str!("../../../assets/shaders/dh2_ocean_spectrum.wgsl").into(),
             ),
         });
-        let spectrum_pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
-            label: Some("ocean UpdateSpectrum"),
-            layout: None,
-            module: &spectrum_shader,
-            entry_point: Some("update_spectrum"),
-            compilation_options: default(),
-            cache: None,
-        });
+        let spectrum_pipeline = crate::rendering::bevy_backend::pipeline_preparation::compute(
+            device,
+            &RawComputePipelineDescriptor {
+                label: Some("ocean UpdateSpectrum"),
+                layout: None,
+                module: &spectrum_shader,
+                entry_point: Some("update_spectrum"),
+                compilation_options: default(),
+                cache: None,
+            },
+        );
         let spectrum_layout = spectrum_pipeline.get_bind_group_layout(0).into();
         let spectrum_binding = device.create_bind_group(
             "ocean spectrum inputs",
@@ -138,14 +141,17 @@ impl OceanWaves {
             ),
         });
         let fft_pipelines = ["radix_eight", "radix_eight_final"].map(|entry| {
-            device.create_compute_pipeline(&RawComputePipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                module: &fft_shader,
-                entry_point: Some(entry),
-                compilation_options: default(),
-                cache: None,
-            })
+            crate::rendering::bevy_backend::pipeline_preparation::compute(
+                device,
+                &RawComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    module: &fft_shader,
+                    entry_point: Some(entry),
+                    compilation_options: default(),
+                    cache: None,
+                },
+            )
         });
         let fft_bindings = ocean_fft_passes(WAVE_RESOLUTION, 3).map(|pass| {
             let uniform = device.create_buffer_with_data(&BufferInitDescriptor {

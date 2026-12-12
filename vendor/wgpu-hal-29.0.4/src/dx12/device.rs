@@ -419,21 +419,57 @@ impl super::Device {
         };
         let disk_key = format!("dh2-shader-cache-1\n{compiler}\n{full_stage}\n{}\n{}", key.entry_point, key.source);
         let disk_path = std::env::var_os("DH2_SHADER_CACHE_DIR").map(|directory| {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::hash::DefaultHasher::new();
-            disk_key.hash(&mut hasher);
-            std::path::PathBuf::from(directory).join(std::format!("{:016x}.bin", hasher.finish()))
+            let mut hash = 14695981039346656037u64;
+            for byte in disk_key.as_bytes() {
+                hash = (hash ^ u64::from(*byte)).wrapping_mul(1099511628211);
+            }
+            std::path::PathBuf::from(directory).join(std::format!("{:016x}.bin", hash))
         });
-        let cached = disk_path.as_ref().and_then(|path| {
+        let shipped_path = std::env::var_os("DH2_SHADER_SHIPPED_CACHE_DIR").and_then(|directory| {
+            disk_path.as_ref().and_then(|path| {
+                path.file_name().map(|name| std::path::PathBuf::from(directory).join(name))
+            })
+        });
+        let read_cached = |path: &std::path::Path| {
             let bytes = std::fs::read(path).ok()?;
             let header = bytes.get(..8)?;
             let key_length = u64::from_le_bytes(header.try_into().ok()?) as usize;
             let stored = bytes.get(8..8usize.checked_add(key_length)?)?;
             (stored == disk_key.as_bytes()).then(|| bytes[8 + key_length..].to_vec())
-        });
+        };
+        let cached = shipped_path.as_deref().and_then(read_cached).or_else(|| disk_path.as_deref().and_then(read_cached));
         let compiled_shader = if let Some(bytes) = cached {
             super::CompiledShader::Precompiled(bytes)
         } else {
+            // The loading gate closes this admission boundary before
+            // gameplay. A miss after that point is a
+            // coverage defect and must be reported instead of compiling on a
+            // render or async-compute thread.
+            if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
+                && std::env::var_os("DH2_SHADER_PREPARE").is_none()
+            {
+                log::error!(
+                    "shader cache miss after loading completed: stage={full_stage} entry={}",
+                    key.entry_point
+                );
+                return Err(crate::PipelineError::Linkage(
+                    stage_bit,
+                    "shader cache miss after loading completed".into(),
+                ));
+            }
+            if std::env::var_os("DH2_SHADER_PREPARE").is_some()
+                && std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
+            {
+                log::debug!(
+                    "shader preparation fallback after loading gate: stage={full_stage} entry={}",
+                    key.entry_point
+                );
+            } else {
+                log::debug!(
+                    "shader fallback compilation during loading: stage={full_stage} entry={}",
+                    key.entry_point
+                );
+            }
             let compiled = self.compiler_container.compile(
                 self,
                 &key.source,

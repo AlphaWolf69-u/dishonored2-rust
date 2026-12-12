@@ -70,32 +70,35 @@ impl OcclusionQueryPass {
         });
         // renderprog/occlusionquery state: blend ONE ZERO, depthWrite 0,
         // depthEnable 1, depthfunc GEQUAL, cull none.
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("occlusion query"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("occlusion_query_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("occlusion query"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("occlusion_query_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: None,
+                primitive: PrimitiveState {
+                    topology: PrimitiveTopology::TriangleStrip,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(CompareFunction::GreaterEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: None,
-            primitive: PrimitiveState {
-                topology: PrimitiveTopology::TriangleStrip,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let uniforms = device.create_buffer(&BufferDescriptor {
             label: Some("occlusion query transforms"),
             size: UNIFORM_STRIDE * SLOTS as u64,

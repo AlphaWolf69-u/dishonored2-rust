@@ -40,31 +40,34 @@ impl LuminancePipelines {
             immediate_size: 0,
         });
         let programs = ["luminance_first", "luminance_standard"].map(|entry| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &program,
-                    entry_point: Some("luminance_vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &program,
+                        entry_point: Some("luminance_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &program,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &program,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::Rgba16Float,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         });
         Self {
             layout,

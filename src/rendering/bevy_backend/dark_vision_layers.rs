@@ -439,33 +439,38 @@ impl DarkVisionLayers {
             .get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])
             .map_err(|error| format!("dark vision depth vertex layout: {error}"))?;
         let (front_face, cull_mode) = super::pipeline_state::mesh_raster(state, false);
-        Ok(device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("dark vision layer depth"),
-            layout: Some(&self.pipeline_layout),
-            vertex: RawVertexState {
-                module: &self.module,
-                entry_point: Some("dark_vision_depth_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: buffer.array_stride,
-                    step_mode: buffer.step_mode,
-                    attributes: &buffer.attributes,
-                }],
-            },
-            fragment: None,
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode,
-                ..Default::default()
-            },
-            depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(
-                state,
-                DEPTH_FORMAT,
-            )?),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        }))
+        Ok(
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("dark vision layer depth"),
+                    layout: Some(&self.pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &self.module,
+                        entry_point: Some("dark_vision_depth_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[RawVertexBufferLayout {
+                            array_stride: buffer.array_stride,
+                            step_mode: buffer.step_mode,
+                            attributes: &buffer.attributes,
+                        }],
+                    },
+                    fragment: None,
+                    primitive: PrimitiveState {
+                        front_face,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(
+                        state,
+                        DEPTH_FORMAT,
+                    )?),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            ),
+        )
     }
 
     fn colour_pipeline(
@@ -485,42 +490,47 @@ impl DarkVisionLayers {
         let target = crate::render_state::blend_state(state).targets[0]
             .ok_or("dark vision target state absent")?;
         let (front_face, cull_mode) = super::pipeline_state::mesh_raster(state, false);
-        Ok(device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("dark vision layer colour"),
-            layout: Some(&self.pipeline_layout),
-            vertex: RawVertexState {
-                module: &self.module,
-                entry_point: Some("dark_vision_layer_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: buffer.array_stride,
-                    step_mode: buffer.step_mode,
-                    attributes: &buffer.attributes,
-                }],
-            },
-            fragment: Some(RawFragmentState {
-                module: &self.module,
-                entry_point: Some("dark_vision_layer_fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    blend: super::pipeline_state::blend_target(target)?,
-                    write_mask: ColorWrites::from_bits_truncate(target.write_mask as u32),
-                })],
-            }),
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode,
-                ..Default::default()
-            },
-            depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(
-                state,
-                DEPTH_FORMAT,
-            )?),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        }))
+        Ok(
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("dark vision layer colour"),
+                    layout: Some(&self.pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &self.module,
+                        entry_point: Some("dark_vision_layer_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[RawVertexBufferLayout {
+                            array_stride: buffer.array_stride,
+                            step_mode: buffer.step_mode,
+                            attributes: &buffer.attributes,
+                        }],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &self.module,
+                        entry_point: Some("dark_vision_layer_fragment"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend: super::pipeline_state::blend_target(target)?,
+                            write_mask: ColorWrites::from_bits_truncate(target.write_mask as u32),
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        front_face,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(
+                        state,
+                        DEPTH_FORMAT,
+                    )?),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            ),
+        )
     }
 }
 

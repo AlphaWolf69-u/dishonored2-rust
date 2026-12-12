@@ -51,44 +51,47 @@ impl WaveCollision {
                 include_str!("../../../../assets/shaders/dh2_ocean_collision.wgsl").into(),
             ),
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("ocean finite collision-height raster"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("collision_vertex"),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: 8,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &[VertexAttribute {
-                        format: VertexFormat::Float32x2,
-                        offset: 0,
-                        shader_location: 0,
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("ocean finite collision-height raster"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("collision_vertex"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: 8,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &[VertexAttribute {
+                            format: VertexFormat::Float32x2,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
                     }],
-                }],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some("collision_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::R16Float,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    topology: PrimitiveTopology::TriangleStrip,
+                    strip_index_format: Some(IndexFormat::Uint32),
+                    cull_mode: None,
+                    ..default()
+                },
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some("collision_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::R16Float,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: PrimitiveState {
-                topology: PrimitiveTopology::TriangleStrip,
-                strip_index_format: Some(IndexFormat::Uint32),
-                cull_mode: None,
-                ..default()
-            },
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let layout = pipeline.get_bind_group_layout(0).into();
         // This shared helper implements the installed bilinearSampler declaration
         // (linear min/mag, point mip, wrap); its existing shadow use has identical state.

@@ -1919,70 +1919,73 @@ impl ParticlePass {
                 step_mode: VertexStepMode::Vertex,
                 attributes: &strip_attributes,
             }];
-            let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
-                    (true, true) => "particle strip depth",
-                    (true, false) => "particle strip colour",
-                    (false, true) => "particle sprite depth",
-                    (false, false) => "particle sprite colour",
-                }),
-                layout: Some(if phase == ParticlePhase::OpaqueDepth {
-                    &self.programs.depth_layout
-                } else {
-                    &self.programs.pipeline_layout
-                }),
-                vertex: RawVertexState {
-                    module: &self.programs.shader,
-                    entry_point: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
-                        (true, true) => "particle_strip_depth_vertex",
-                        (true, false) => "particle_strip_vertex",
-                        (false, true) => "particle_depth_vertex",
-                        (false, false) => "particle_vertex",
+            let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
+                        (true, true) => "particle strip depth",
+                        (true, false) => "particle strip colour",
+                        (false, true) => "particle sprite depth",
+                        (false, false) => "particle sprite colour",
                     }),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
+                    layout: Some(if phase == ParticlePhase::OpaqueDepth {
+                        &self.programs.depth_layout
+                    } else {
+                        &self.programs.pipeline_layout
+                    }),
+                    vertex: RawVertexState {
+                        module: &self.programs.shader,
+                        entry_point: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
+                            (true, true) => "particle_strip_depth_vertex",
+                            (true, false) => "particle_strip_vertex",
+                            (false, true) => "particle_depth_vertex",
+                            (false, false) => "particle_vertex",
+                        }),
+                        compilation_options: PipelineCompilationOptions {
+                            constants: &constants,
+                            ..default()
+                        },
+                        buffers: if strip { &strip_layout } else { &[] },
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &self.programs.shader,
+                        entry_point: Some(if phase == ParticlePhase::OpaqueDepth {
+                            "particle_depth_fragment"
+                        } else if source.distortion {
+                            "particle_distortion_fragment"
+                        } else if accumulation {
+                            "particle_accumulation_fragment"
+                        } else {
+                            "particle_fragment"
+                        }),
+                        compilation_options: PipelineCompilationOptions {
+                            constants: &constants,
+                            ..default()
+                        },
+                        targets: &targets,
+                    }),
+                    // bevy_backend: the original draws trail strips through the
+                    // shared index buffer 1402d1ae0(registry, 2); a triangle
+                    // strip gives the same triangles without the index buffer.
+                    primitive: PrimitiveState {
+                        topology: if strip {
+                            PrimitiveTopology::TriangleStrip
+                        } else {
+                            PrimitiveTopology::TriangleList
+                        },
+                        front_face,
+                        cull_mode,
                         ..default()
                     },
-                    buffers: if strip { &strip_layout } else { &[] },
+                    depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(
+                        &state,
+                        self.depth_format,
+                    )?),
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &self.programs.shader,
-                    entry_point: Some(if phase == ParticlePhase::OpaqueDepth {
-                        "particle_depth_fragment"
-                    } else if source.distortion {
-                        "particle_distortion_fragment"
-                    } else if accumulation {
-                        "particle_accumulation_fragment"
-                    } else {
-                        "particle_fragment"
-                    }),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
-                        ..default()
-                    },
-                    targets: &targets,
-                }),
-                // bevy_backend: the original draws trail strips through the
-                // shared index buffer 1402d1ae0(registry, 2); a triangle
-                // strip gives the same triangles without the index buffer.
-                primitive: PrimitiveState {
-                    topology: if strip {
-                        PrimitiveTopology::TriangleStrip
-                    } else {
-                        PrimitiveTopology::TriangleList
-                    },
-                    front_face,
-                    cull_mode,
-                    ..default()
-                },
-                depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(
-                    &state,
-                    self.depth_format,
-                )?),
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            );
             self.pipeline_creations += 1;
             Arc::make_mut(&mut self.programs)
                 .pipelines

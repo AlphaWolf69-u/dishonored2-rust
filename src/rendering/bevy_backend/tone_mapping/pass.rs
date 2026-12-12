@@ -123,35 +123,38 @@ impl ToneMappingPass {
                 .into(),
             ),
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("filmic colour-cube display"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("display_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some(if with_lens {
-                    "display_lens_fragment"
-                } else {
-                    "display_fragment"
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("filmic colour-cube display"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("display_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some(if with_lens {
+                        "display_lens_fragment"
+                    } else {
+                        "display_fragment"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: &[Some(ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    })],
                 }),
-                compilation_options: Default::default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            },
+        );
         Self {
             layout,
             pipeline,

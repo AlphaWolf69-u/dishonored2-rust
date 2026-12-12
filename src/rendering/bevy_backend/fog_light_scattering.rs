@@ -80,47 +80,50 @@ impl LightScatteringPass {
             label: Some("local-light fog scattering"),
             source: ShaderSource::Wgsl(source.into()),
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("local-light fog accumulation"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("light_scatter_vertex"),
-                compilation_options: default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("local-light fog accumulation"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("light_scatter_vertex"),
+                    compilation_options: default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some("light_scatter_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format,
+                        write_mask: ColorWrites::ALL,
+                        blend: Some(BlendState {
+                            color: BlendComponent {
+                                src_factor: BlendFactor::One,
+                                dst_factor: BlendFactor::One,
+                                operation: BlendOperation::Add,
+                            },
+                            // Installed PostFX/LightScatteing: ZERO/ONE alpha preserves
+                            // the destination fog density while adding scattered RGB.
+                            alpha: BlendComponent {
+                                src_factor: BlendFactor::Zero,
+                                dst_factor: BlendFactor::One,
+                                operation: BlendOperation::Add,
+                            },
+                        }),
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    cull_mode: None,
+                    ..default()
+                },
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some("light_scatter_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    write_mask: ColorWrites::ALL,
-                    blend: Some(BlendState {
-                        color: BlendComponent {
-                            src_factor: BlendFactor::One,
-                            dst_factor: BlendFactor::One,
-                            operation: BlendOperation::Add,
-                        },
-                        // Installed PostFX/LightScatteing: ZERO/ONE alpha preserves
-                        // the destination fog density while adding scattered RGB.
-                        alpha: BlendComponent {
-                            src_factor: BlendFactor::Zero,
-                            dst_factor: BlendFactor::One,
-                            operation: BlendOperation::Add,
-                        },
-                    }),
-                })],
-            }),
-            primitive: PrimitiveState {
-                cull_mode: None,
-                ..default()
-            },
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let layout = pipeline.get_bind_group_layout(0).into();
         let bilinear = device.create_sampler(&SamplerDescriptor {
             min_filter: FilterMode::Linear,

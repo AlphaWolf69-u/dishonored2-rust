@@ -21,7 +21,8 @@ use crate::{screen_shadow_pipeline::*, shadow_pass::*, shadow_sampling::Parallel
 pub struct ScreenShadowFrame {
     pub output: Handle<Image>,
     pub cloud: Handle<Image>,
-    pub depth_default: Option<Handle<Image>>,
+    /// Authored SSAO/Zbuffer input used by the HBAO setting.
+    pub hbao_depth_source: Option<Handle<Image>>,
     pub current: Option<ScreenShadowView>,
     pub ambient_occlusion: Option<AmbientOcclusionView>,
     /// r_playerDepthHack: the unhack factor's source (FUN_1402fcff0).
@@ -137,13 +138,18 @@ impl ScreenGpu {
     }
 }
 struct AmbientTargets {
-    depth_default_id: Option<TextureId>,
+    hbao_depth_source_id: Option<TextureId>,
     depth_id: TextureId,
     output_id: TextureId,
     mode: u8,
     blur_state: [u32; 9],
     producer: super::ambient_occlusion::AmbientOcclusionPass,
     filter: super::screen_visibility::ScreenVisibilityFilter,
+    /// Keep the supported HBAO producer alive during loading even when the
+    /// selected quality mode uses DWAO.
+    _hbao_variant: Option<super::ambient_occlusion::HbaoPass>,
+    /// Keep the HBAO source-input screen filter alive during loading.
+    _hbao_filter_variant: Option<super::screen_visibility::ScreenVisibilityFilter>,
 }
 struct ScreenTargets {
     extent: [u32; 2],
@@ -403,8 +409,8 @@ fn render_screen_shadow(
         {
             return Err("AO target does not match the current view".into());
         }
-        let depth_default = frame
-            .depth_default
+        let hbao_depth_source = frame
+            .hbao_depth_source
             .as_ref()
             .map(|image| {
                 images
@@ -412,34 +418,60 @@ fn render_screen_shadow(
                     .ok_or("AO depth initializer pending GPU upload")
             })
             .transpose()?;
-        let depth_default_id = depth_default.map(|image| image.texture.id());
+        let hbao_depth_source_id = hbao_depth_source.map(|image| image.texture.id());
         if gpu.ambient.as_ref().is_none_or(|old| {
             old.depth_id != unhacked.id()
                 || old.output_id != output.texture.id()
                 || old.mode != view.parameters.mode()
                 || old.blur_state != view.blur_state
-                || old.depth_default_id != depth_default_id
+                || old.hbao_depth_source_id != hbao_depth_source_id
         }) {
+            let producer = super::ambient_occlusion::AmbientOcclusionPass::new(
+                &device,
+                &pipelines,
+                unhacked,
+                &view.parameters,
+            )?;
+            let filter = super::screen_visibility::ScreenVisibilityFilter::new(
+                &device,
+                unhacked,
+                &output.texture_view,
+                view.extent,
+                view.blur_state,
+                hbao_depth_source.map(|image| &image.texture_view),
+            )?;
+            let (hbao_variant, hbao_filter_variant) =
+                if crate::env_present!("DH2_SHADER_PREPARE") {
+                    let hbao_variant = Some(
+                        super::ambient_occlusion::HbaoPass::new(&device, view.extent)?,
+                    );
+                    let hbao_filter_variant = Some(
+                        super::screen_visibility::ScreenVisibilityFilter::new(
+                            &device,
+                            unhacked,
+                            &output.texture_view,
+                            view.extent,
+                            view.blur_state,
+                            Some(&unhacked.create_view(&TextureViewDescriptor {
+                                aspect: TextureAspect::DepthOnly,
+                                ..default()
+                            })),
+                        )?,
+                    );
+                    (hbao_variant, hbao_filter_variant)
+                } else {
+                    (None, None)
+                };
             gpu.ambient = Some(AmbientTargets {
-                depth_default_id,
+                hbao_depth_source_id,
                 depth_id: unhacked.id(),
                 output_id: output.texture.id(),
                 mode: view.parameters.mode(),
                 blur_state: view.blur_state,
-                producer: super::ambient_occlusion::AmbientOcclusionPass::new(
-                    &device,
-                    &pipelines,
-                    unhacked,
-                    &view.parameters,
-                )?,
-                filter: super::screen_visibility::ScreenVisibilityFilter::new(
-                    &device,
-                    unhacked,
-                    &output.texture_view,
-                    view.extent,
-                    view.blur_state,
-                    depth_default.map(|image| &image.texture_view),
-                )?,
+                producer,
+                filter,
+                _hbao_variant: hbao_variant,
+                _hbao_filter_variant: hbao_filter_variant,
             });
         }
         let cached = gpu.ambient.as_mut().unwrap();

@@ -140,18 +140,21 @@ impl ColourCubePass {
                 bind_group_layouts: &[Some(&layouts[i])],
                 immediate_size: 0,
             });
-            device.create_compute_pipeline(&RawComputePipelineDescriptor {
-                label: Some("display colour-cube blend"),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some(if i == 0 {
-                    "blend_cubes"
-                } else {
-                    "apply_cube_overrides"
-                }),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+            crate::rendering::bevy_backend::pipeline_preparation::compute(
+                device,
+                &RawComputePipelineDescriptor {
+                    label: Some("display colour-cube blend"),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(if i == 0 {
+                        "blend_cubes"
+                    } else {
+                        "apply_cube_overrides"
+                    }),
+                    compilation_options: Default::default(),
+                    cache: None,
+                },
+            )
         });
         Self {
             cubes,

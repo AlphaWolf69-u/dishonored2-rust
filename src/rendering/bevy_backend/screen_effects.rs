@@ -113,18 +113,6 @@ impl ScreenEffects {
         self.completed = false;
         self.fullscreen_recorded = false;
         let wave_record = dark_vision_wave::DarkVisionWave::active(fullscreen.dark_vision);
-        if draws.is_empty()
-            && !fullscreen.active()
-            && wave_record.is_none()
-            && !quad_frame.iter().any(|draw| {
-                matches!(
-                    draw.asset.stage,
-                    ScreenQuadStage::MotionVectorBegin | ScreenQuadStage::MotionVectorEnd
-                )
-            })
-        {
-            return Ok(());
-        }
         // 3222f0 tests DAT14397a8f8, registered at 14397a8d0 as
         // r_skipDistortionSurfaces. Its scope includes quads and UberMV.
         if crate::platform::console::shared()
@@ -133,7 +121,20 @@ impl ScreenEffects {
             .int("r_skipDistortionSurfaces")
             .unwrap_or(0)
             != 0
+            && std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
         {
+            return Ok(());
+        }
+        let no_effects = draws.is_empty()
+            && !fullscreen.active()
+            && wave_record.is_none()
+            && !quad_frame.iter().any(|draw| {
+                matches!(
+                    draw.asset.stage,
+                    ScreenQuadStage::MotionVectorBegin | ScreenQuadStage::MotionVectorEnd
+                )
+            });
+        if no_effects && std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some() {
             return Ok(());
         }
         let config = ScreenConfig {
@@ -161,6 +162,16 @@ impl ScreenEffects {
                 )?,
                 hdr,
             ));
+        }
+        if no_effects {
+            if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_none() {
+                self.gpu
+                    .as_mut()
+                    .expect("screen effect GPU state was just initialized")
+                    .1
+                    .prepare_loading_pipelines(device, sources)?;
+            }
+            return Ok(());
         }
         let (_, passes, hdr) = self.gpu.as_mut().unwrap();
         let wave = wave_record.map(|record| dark_vision_wave::WaveFrame {

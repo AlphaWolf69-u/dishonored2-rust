@@ -150,31 +150,34 @@ impl CameraCombinePass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("camera combine"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("camera_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("camera combine"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("camera_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("camera_fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    })],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("camera_fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let sampler = |filter| {
             device.create_sampler(&SamplerDescriptor {
                 mag_filter: filter,

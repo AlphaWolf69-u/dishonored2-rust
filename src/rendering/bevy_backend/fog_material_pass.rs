@@ -29,33 +29,36 @@ impl FogDepthSnapshot {
             ),
         });
         Self {
-            pipeline: device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("fog opaque-depth snapshot"),
-                layout: None,
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
+            pipeline: crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("fog opaque-depth snapshot"),
+                    layout: None,
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some("fragment"),
+                        compilation_options: default(),
+                        targets: &[],
+                    }),
+                    primitive: default(),
+                    depth_stencil: Some(DepthStencilState {
+                        format: TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(CompareFunction::Always),
+                        stencil: default(),
+                        bias: default(),
+                    }),
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some("fragment"),
-                    compilation_options: default(),
-                    targets: &[],
-                }),
-                primitive: default(),
-                depth_stencil: Some(DepthStencilState {
-                    format: TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(CompareFunction::Always),
-                    stencil: default(),
-                    bias: default(),
-                }),
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            }),
+            ),
             source: None,
         }
     }

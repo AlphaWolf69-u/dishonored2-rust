@@ -70,35 +70,38 @@ fn create_pipeline(device: &RenderDevice, format: TextureFormat) -> RenderPipeli
         dst_factor: BlendFactor::One,
         operation: BlendOperation::Add,
     };
-    device.create_render_pipeline(&RawRenderPipelineDescriptor {
-        label: Some("arkSSSBlur"),
-        layout: None,
-        vertex: RawVertexState {
-            module: &module,
-            entry_point: Some("vertex"),
-            compilation_options: Default::default(),
-            buffers: &[],
+    crate::rendering::bevy_backend::pipeline_preparation::render(
+        device,
+        &RawRenderPipelineDescriptor {
+            label: Some("arkSSSBlur"),
+            layout: None,
+            vertex: RawVertexState {
+                module: &module,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(RawFragmentState {
+                module: &module,
+                entry_point: Some("blur"),
+                compilation_options: Default::default(),
+                // hdrBuffer is R11G11B10 in the game: blending touches colour only.
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: Some(BlendState {
+                        color: add,
+                        alpha: add,
+                    }),
+                    write_mask: ColorWrites::COLOR,
+                })],
+            }),
+            primitive: PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
         },
-        fragment: Some(RawFragmentState {
-            module: &module,
-            entry_point: Some("blur"),
-            compilation_options: Default::default(),
-            // hdrBuffer is R11G11B10 in the game: blending touches colour only.
-            targets: &[Some(ColorTargetState {
-                format,
-                blend: Some(BlendState {
-                    color: add,
-                    alpha: add,
-                }),
-                write_mask: ColorWrites::COLOR,
-            })],
-        }),
-        primitive: PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 fn render_sss_blur(

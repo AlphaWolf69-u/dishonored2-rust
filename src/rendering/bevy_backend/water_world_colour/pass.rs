@@ -310,56 +310,59 @@ impl WorldProbeColourProgram {
         let depth = super::super::pipeline_state::depth_stencil_gpu(&state, depth_format)?;
         let target = crate::render_state::blend_state(&state).targets[0]
             .ok_or("world water has no colour target state")?;
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("world water colour"),
-            layout: Some(&layout),
-            vertex: RawVertexState {
-                module: &vertex.module,
-                entry_point: Some(if use_probes && host_space {
-                    "water_model_colour_vertex"
-                } else if use_probes {
-                    "water_world_colour_vertex"
-                } else {
-                    "water_world_colour_vertex_without_probes"
-                }),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: mesh.array_stride,
-                    step_mode: mesh.step_mode,
-                    attributes: &mesh.attributes,
-                }],
-            },
-            fragment: Some(RawFragmentState {
-                module: &fragment,
-                entry_point: Some(if view_exposure {
-                    "water_world_colour_fragment_with_exposure"
-                } else {
-                    "water_world_colour_fragment"
-                }),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: colour_format,
-                    blend: super::super::pipeline_state::blend_target(target)?,
-                    write_mask: ColorWrites::from_bits_truncate(target.write_mask.into()),
-                })],
-            }),
-            primitive: PrimitiveState {
-                topology: PrimitiveTopology::TriangleList,
-                front_face,
-                cull_mode,
-                unclipped_depth: !raster.depth_clip,
-                polygon_mode: if raster.fill_mode == 2 {
-                    PolygonMode::Line
-                } else {
-                    PolygonMode::Fill
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("world water colour"),
+                layout: Some(&layout),
+                vertex: RawVertexState {
+                    module: &vertex.module,
+                    entry_point: Some(if use_probes && host_space {
+                        "water_model_colour_vertex"
+                    } else if use_probes {
+                        "water_world_colour_vertex"
+                    } else {
+                        "water_world_colour_vertex_without_probes"
+                    }),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: mesh.array_stride,
+                        step_mode: mesh.step_mode,
+                        attributes: &mesh.attributes,
+                    }],
                 },
-                ..default()
+                fragment: Some(RawFragmentState {
+                    module: &fragment,
+                    entry_point: Some(if view_exposure {
+                        "water_world_colour_fragment_with_exposure"
+                    } else {
+                        "water_world_colour_fragment"
+                    }),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: colour_format,
+                        blend: super::super::pipeline_state::blend_target(target)?,
+                        write_mask: ColorWrites::from_bits_truncate(target.write_mask.into()),
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    topology: PrimitiveTopology::TriangleList,
+                    front_face,
+                    cull_mode,
+                    unclipped_depth: !raster.depth_clip,
+                    polygon_mode: if raster.fill_mode == 2 {
+                        PolygonMode::Line
+                    } else {
+                        PolygonMode::Fill
+                    },
+                    ..default()
+                },
+                depth_stencil: Some(depth),
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            depth_stencil: Some(depth),
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Ok(Self {
             vertex,
             parameters,

@@ -59,34 +59,37 @@ impl WaveSurfaces {
                 label: Some(entry),
                 source: ShaderSource::Wgsl(source.into()),
             });
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("fullscreen_vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("fullscreen_vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: default(),
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        cull_mode: None,
+                        ..default()
+                    },
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: default(),
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::Rgba16Float,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    cull_mode: None,
-                    ..default()
-                },
-                depth_stencil: None,
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let displacement_pipeline = pipeline(
             include_str!("../../../../assets/shaders/dh2_ocean_displacement.wgsl"),

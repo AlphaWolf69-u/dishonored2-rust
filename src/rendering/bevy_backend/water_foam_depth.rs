@@ -76,34 +76,37 @@ impl WaterFoamDepth {
                 label: Some(label),
                 source: ShaderSource::Wgsl(source.into()),
             });
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(label),
-                layout: None,
-                vertex: RawVertexState {
-                    module: &shader,
-                    entry_point: Some("vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: None,
+                    vertex: RawVertexState {
+                        module: &shader,
+                        entry_point: Some("vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &shader,
+                        entry_point: Some("fragment"),
+                        compilation_options: default(),
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::R16Float,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        cull_mode: None,
+                        ..default()
+                    },
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &shader,
-                    entry_point: Some("fragment"),
-                    compilation_options: default(),
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::R16Float,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    cull_mode: None,
-                    ..default()
-                },
-                depth_stencil: None,
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let depth_pipeline = pipeline(
             "water/FoamDepth",

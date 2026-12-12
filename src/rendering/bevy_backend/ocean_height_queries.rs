@@ -102,14 +102,17 @@ impl OceanHeightQueries {
             label: Some("ocean height query"),
             source: ShaderSource::Wgsl(source.into()),
         });
-        let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
-            label: Some("ocean height query"),
-            layout: None,
-            module: &module,
-            entry_point: Some("ocean_height_query"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::compute(
+            device,
+            &RawComputePipelineDescriptor {
+                label: Some("ocean height query"),
+                layout: None,
+                module: &module,
+                entry_point: Some("ocean_height_query"),
+                compilation_options: Default::default(),
+                cache: None,
+            },
+        );
         let bindings = height_query_bindings(
             device,
             textures,

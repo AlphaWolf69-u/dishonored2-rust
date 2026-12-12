@@ -57,37 +57,54 @@ pub(in crate::rendering::bevy_backend) fn pipeline(
 ) -> Result<RenderPipeline, String> {
     let target = crate::render_state::blend_state(state).targets[0]
         .ok_or("screen effect target state absent")?;
-    let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-        label: Some(label),
-        layout,
-        vertex: RawVertexState {
-            module,
-            entry_point: Some(vertex),
-            compilation_options: default(),
-            buffers: &[],
+    let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+        device,
+        &RawRenderPipelineDescriptor {
+            label: Some(label),
+            layout,
+            vertex: RawVertexState {
+                module,
+                entry_point: Some(vertex),
+                compilation_options: default(),
+                buffers: &[],
+            },
+            fragment: Some(RawFragmentState {
+                module,
+                entry_point: Some(fragment),
+                compilation_options: default(),
+                targets: &[Some(ColorTargetState {
+                    format,
+                    blend: super::super::pipeline_state::blend_target(target)?,
+                    write_mask: ColorWrites::from_bits_truncate(target.write_mask as u32),
+                })],
+            }),
+            primitive: PrimitiveState {
+                cull_mode: None,
+                ..default()
+            },
+            depth_stencil: None,
+            multisample: default(),
+            multiview_mask: None,
+            cache: None,
         },
-        fragment: Some(RawFragmentState {
-            module,
-            entry_point: Some(fragment),
-            compilation_options: default(),
-            targets: &[Some(ColorTargetState {
-                format,
-                blend: super::super::pipeline_state::blend_target(target)?,
-                write_mask: ColorWrites::from_bits_truncate(target.write_mask as u32),
-            })],
-        }),
-        primitive: PrimitiveState {
-            cull_mode: None,
-            ..default()
-        },
-        depth_stencil: None,
-        multisample: default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    );
     Ok(pipeline)
 }
 impl DistortionPasses {
+    pub(super) fn prepare_loading_pipelines(
+        &mut self,
+        device: &RenderDevice,
+        sources: &ScreenEffectSources,
+    ) -> Result<(), String> {
+        if self.fullscreen.is_none() {
+            self.fullscreen = Some(FullscreenDistortion::new(
+                device,
+                &sources.fullscreen_state,
+            )?);
+        }
+        Ok(())
+    }
+
     #[expect(
         dead_code,
         reason = "The clamp sampler remains part of the native post-process pass API."

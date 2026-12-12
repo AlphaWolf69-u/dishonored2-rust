@@ -106,7 +106,10 @@ impl AlphaGpu {
         if cache.get_render_pipeline(base).is_none() {
             return Ok(None);
         }
-        let id = cache.queue_render_pipeline(lit_descriptor(cache, base, route, colour, depth)?);
+        let id = crate::rendering::bevy_backend::pipeline_preparation::queue_render(
+            cache,
+            lit_descriptor(cache, base, route, colour, depth)?,
+        );
         self.lit_pipelines.insert(key, id);
         Ok(Some(id))
     }
@@ -164,7 +167,9 @@ impl AlphaGpu {
             // Keep the actual mesh's vertex deformation, handedness, culling and bindings.
             descriptor.multisample.count = 1;
             descriptor.multisample.alpha_to_coverage_enabled = false;
-            let id = cache.queue_render_pipeline(descriptor);
+            let id = crate::rendering::bevy_backend::pipeline_preparation::queue_render(
+                cache, descriptor,
+            );
             self.pipelines.insert(key, id);
             id
         };
@@ -230,7 +235,9 @@ impl AlphaGpu {
             } else {
                 descriptor.label = Some("hair lit mesh".into());
             }
-            let id = cache.queue_render_pipeline(descriptor);
+            let id = crate::rendering::bevy_backend::pipeline_preparation::queue_render(
+                cache, descriptor,
+            );
             self.hair_pipelines.insert(key, id);
             id
         };
@@ -1053,42 +1060,45 @@ fn ensure_hair_resolve(gpu: &mut AlphaGpu, device: &RenderDevice, format: Textur
             source: ShaderSource::Wgsl(HAIR_RESOLVE.into()),
         });
         // PostFX_CompositeWeightedBlendedOIT: blend ONE SRC_ALPHA, no depth.
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("hair resolve"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("resolve_vertex"),
-                compilation_options: default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("hair resolve"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("resolve_vertex"),
+                    compilation_options: default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("resolve_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format,
+                        blend: Some(BlendState {
+                            color: BlendComponent {
+                                src_factor: BlendFactor::One,
+                                dst_factor: BlendFactor::SrcAlpha,
+                                operation: BlendOperation::Add,
+                            },
+                            alpha: BlendComponent {
+                                src_factor: BlendFactor::One,
+                                dst_factor: BlendFactor::SrcAlpha,
+                                operation: BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: ColorWrites::COLOR,
+                    })],
+                }),
+                primitive: PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("resolve_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    blend: Some(BlendState {
-                        color: BlendComponent {
-                            src_factor: BlendFactor::One,
-                            dst_factor: BlendFactor::SrcAlpha,
-                            operation: BlendOperation::Add,
-                        },
-                        alpha: BlendComponent {
-                            src_factor: BlendFactor::One,
-                            dst_factor: BlendFactor::SrcAlpha,
-                            operation: BlendOperation::Add,
-                        },
-                    }),
-                    write_mask: ColorWrites::COLOR,
-                })],
-            }),
-            primitive: PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         gpu.hair_resolve = Some((format, layout, pipeline));
     }
 }

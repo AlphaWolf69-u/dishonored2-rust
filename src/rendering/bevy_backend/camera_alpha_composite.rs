@@ -88,50 +88,53 @@ impl CameraAlphaComposite {
             source: ShaderSource::Wgsl(source.into()),
         });
         let (front_face, cull_mode) = super::pipeline_state::mesh_raster(&state, false);
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("camera alpha composite"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("alpha_vertex"),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: 20,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &[
-                        VertexAttribute {
-                            format: VertexFormat::Float32x3,
-                            offset: 0,
-                            shader_location: 0,
-                        },
-                        VertexAttribute {
-                            format: VertexFormat::Float32x2,
-                            offset: 12,
-                            shader_location: 1,
-                        },
-                    ],
-                }],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("camera alpha composite"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("alpha_vertex"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: 20,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &[
+                            VertexAttribute {
+                                format: VertexFormat::Float32x3,
+                                offset: 0,
+                                shader_location: 0,
+                            },
+                            VertexAttribute {
+                                format: VertexFormat::Float32x2,
+                                offset: 12,
+                                shader_location: 1,
+                            },
+                        ],
+                    }],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("alpha_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: colour,
+                        blend: super::pipeline_state::blend_target(blend)?,
+                        write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)),
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    front_face,
+                    cull_mode,
+                    ..default()
+                },
+                depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(&state, depth)?),
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("alpha_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: colour,
-                    blend: super::pipeline_state::blend_target(blend)?,
-                    write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)),
-                })],
-            }),
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode,
-                ..default()
-            },
-            depth_stencil: Some(super::pipeline_state::depth_stencil_gpu(&state, depth)?),
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Ok(Self {
             pipeline,
             reference,

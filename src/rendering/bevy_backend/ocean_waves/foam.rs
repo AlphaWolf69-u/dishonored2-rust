@@ -105,14 +105,17 @@ impl WaveFoam {
             ),
         });
         let pipelines = ["foam_from_height", "foam_from_jacobian"].map(|entry| {
-            device.create_compute_pipeline(&RawComputePipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: default(),
-                cache: None,
-            })
+            crate::rendering::bevy_backend::pipeline_preparation::compute(
+                device,
+                &RawComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: default(),
+                    cache: None,
+                },
+            )
         });
         let binding = |pipeline: &ComputePipeline, source: &TextureView| {
             let layout = pipeline.get_bind_group_layout(0).into();

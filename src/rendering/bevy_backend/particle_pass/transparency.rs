@@ -104,38 +104,41 @@ impl TransparencyPass {
         state[4] = (state[4] & 0xff) | 0x4004_0000;
         let blend = crate::render_state::blend_state(&state).targets[0]
             .ok_or("particle resolve colour target absent")?;
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("particle transparency resolve"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("resolve_vertex"),
-                compilation_options: default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("particle transparency resolve"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("resolve_vertex"),
+                    compilation_options: default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("resolve_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: if compressed {
+                            TextureFormat::Rg11b10Ufloat
+                        } else {
+                            TextureFormat::Rgba16Float
+                        },
+                        blend: super::super::pipeline_state::blend_target(blend)?,
+                        write_mask: ColorWrites::from_bits_truncate(blend.write_mask as u32),
+                    })],
+                }),
+                primitive: PrimitiveState::default(),
+                depth_stencil: Some(super::super::pipeline_state::depth_stencil_gpu(
+                    &state,
+                    depth_format,
+                )?),
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("resolve_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: if compressed {
-                        TextureFormat::Rg11b10Ufloat
-                    } else {
-                        TextureFormat::Rgba16Float
-                    },
-                    blend: super::super::pipeline_state::blend_target(blend)?,
-                    write_mask: ColorWrites::from_bits_truncate(blend.write_mask as u32),
-                })],
-            }),
-            primitive: PrimitiveState::default(),
-            depth_stencil: Some(super::super::pipeline_state::depth_stencil_gpu(
-                &state,
-                depth_format,
-            )?),
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Ok(Self {
             hdr: WaterHdr::new(device, queue, extent, compressed, host_format)?,
             parameters,

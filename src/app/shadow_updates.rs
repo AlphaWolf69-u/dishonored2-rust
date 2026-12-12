@@ -899,7 +899,7 @@ pub(super) fn prepare_screen_shadow_source(
                 .ok_or("game DWAO blur RPD is unavailable")?
                 .render_state();
             let ambient_occlusion = crate::platform::game_settings::read_ambient_occlusion()?;
-            let depth_default =
+            let hbao_depth_source =
                 if ambient_occlusion == crate::platform::game_settings::AmbientOcclusion::Hbao {
                     let empty = crate::entities::EnvironmentRenderParameters { layers: Vec::new() };
                     let defaults = crate::assets::environment::ParameterReader {
@@ -925,15 +925,15 @@ pub(super) fn prepare_screen_shadow_source(
                     cloud_enabled: !cloud_name.eq_ignore_ascii_case("_black"),
                 },
                 cloud,
-                depth_default,
+                hbao_depth_source,
             ))
         })();
-    let (parameters, cloud, depth_default) = result?;
+    let (parameters, cloud, hbao_depth_source) = result?;
     Ok((
         screen_shadow_pass::ScreenShadowFrame {
             output: images.add(screen_shadow_pass::visibility_image(1, 1)),
             cloud,
-            depth_default,
+            hbao_depth_source,
             current: None,
             ambient_occlusion: None,
             player_depth_hack: 0.0,

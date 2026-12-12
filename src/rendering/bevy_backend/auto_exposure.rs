@@ -164,13 +164,16 @@ fn initialize(
         ),
     );
     let make = |entry: &str| {
-        cache.queue_compute_pipeline(ComputePipelineDescriptor {
-            label: Some(format!("exposure {entry}").into()),
-            layout: vec![layout.clone()],
-            shader: shader.0.clone(),
-            entry_point: Some(entry.to_owned().into()),
-            ..default()
-        })
+        crate::rendering::bevy_backend::pipeline_preparation::queue_compute(
+            &cache,
+            ComputePipelineDescriptor {
+                label: Some(format!("exposure {entry}").into()),
+                layout: vec![layout.clone()],
+                shader: shader.0.clone(),
+                entry_point: Some(entry.to_owned().into()),
+                ..default()
+            },
+        )
     };
     commands.insert_resource(Pipelines {
         histogram: make("histogram"),

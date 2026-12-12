@@ -222,14 +222,17 @@ fn copy_sources_with_water(
         label: Some("F8 fog numeric copy"),
         source: ShaderSource::Wgsl(shader.into()),
     });
-    let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
-        label: Some("F8 fog numeric copy"),
-        layout: None,
-        module: &module,
-        entry_point: Some("capture"),
-        compilation_options: default(),
-        cache: None,
-    });
+    let pipeline = crate::rendering::bevy_backend::pipeline_preparation::compute(
+        device,
+        &RawComputePipelineDescriptor {
+            label: Some("F8 fog numeric copy"),
+            layout: None,
+            module: &module,
+            entry_point: Some("capture"),
+            compilation_options: default(),
+            cache: None,
+        },
+    );
     let mut entries = vec![
         BindGroupEntry {
             binding: 0,

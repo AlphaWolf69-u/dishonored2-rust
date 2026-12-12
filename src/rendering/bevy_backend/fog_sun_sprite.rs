@@ -69,35 +69,44 @@ impl SunSpritePass {
                 .ok_or("sun sprite has no colour output")?;
             let (front_face, cull_mode) =
                 super::shadow_pipeline::shadow_mesh_raster(&prepared, false);
-            Ok(device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("visible sun sprite"),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &program.module,
-                    entry_point: Some("fog_sun_vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
-                },
-                fragment: Some(RawFragmentState {
-                    module: &program.module,
-                    entry_point: Some("fog_sun_sprite_fragment"),
-                    compilation_options: default(),
-                    targets: &[Some(ColorTargetState {
-                        format: hdr,
-                        blend: super::pipeline_state::blend_target(blend)?,
-                        write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)),
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    front_face,
-                    cull_mode,
-                    ..default()
-                },
-                depth_stencil: Some(super::shadow_pipeline::depth_stencil_gpu(&prepared, depth)?),
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            }))
+            Ok(
+                crate::rendering::bevy_backend::pipeline_preparation::render(
+                    device,
+                    &RawRenderPipelineDescriptor {
+                        label: Some("visible sun sprite"),
+                        layout: Some(&pipeline_layout),
+                        vertex: RawVertexState {
+                            module: &program.module,
+                            entry_point: Some("fog_sun_vertex"),
+                            compilation_options: default(),
+                            buffers: &[],
+                        },
+                        fragment: Some(RawFragmentState {
+                            module: &program.module,
+                            entry_point: Some("fog_sun_sprite_fragment"),
+                            compilation_options: default(),
+                            targets: &[Some(ColorTargetState {
+                                format: hdr,
+                                blend: super::pipeline_state::blend_target(blend)?,
+                                write_mask: ColorWrites::from_bits_truncate(u32::from(
+                                    blend.write_mask,
+                                )),
+                            })],
+                        }),
+                        primitive: PrimitiveState {
+                            front_face,
+                            cull_mode,
+                            ..default()
+                        },
+                        depth_stencil: Some(super::shadow_pipeline::depth_stencil_gpu(
+                            &prepared, depth,
+                        )?),
+                        multisample: default(),
+                        multiview_mask: None,
+                        cache: None,
+                    },
+                ),
+            )
         };
         Ok(Self {
             state,

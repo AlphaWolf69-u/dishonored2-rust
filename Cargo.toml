@@ -64,6 +64,11 @@ path = "src/bin/game.rs"
 required-features = ["game"]
 
 [[bin]]
+name = "shader-prepare"
+path = "src/bin/shader_prepare.rs"
+required-features = ["game"]
+
+[[bin]]
 name = "dishonored2-launcher"
 path = "src/bin/launcher/main.rs"
 required-features = ["launcher"]

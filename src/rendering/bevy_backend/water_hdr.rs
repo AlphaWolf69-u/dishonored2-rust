@@ -178,27 +178,30 @@ impl WaterHdr {
             immediate_size: 0,
         });
         let make = |entry, targets: &[Option<ColorTargetState>]| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &shader,
-                    entry_point: Some("water_hdr_vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &shader,
+                        entry_point: Some("water_hdr_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &shader,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets,
+                    }),
+                    primitive: PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets,
-                }),
-                primitive: PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let target = Some(ColorTargetState {
             format,

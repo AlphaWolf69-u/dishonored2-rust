@@ -1,4 +1,4 @@
-//! Legacy two-depth-sample AO producer selected by r_hbao=0.
+//! DWAO producer selected when r_hbao=0.
 use super::*;
 use crate::{coarse_depth::DepthPyramid, tiled_lighting_gpu::TlfPipelines};
 
@@ -96,31 +96,34 @@ impl DwaoPass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("DWAO"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("dwao_vertex"),
-                buffers: &[],
-                compilation_options: default(),
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("DWAO"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("dwao_vertex"),
+                    buffers: &[],
+                    compilation_options: default(),
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some("dwao_occlusion"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: ColorWrites::RED,
+                    })],
+                }),
+                primitive: default(),
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some("dwao_occlusion"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: ColorWrites::RED,
-                })],
-            }),
-            primitive: default(),
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Ok(Self {
             extent,
             reduction,

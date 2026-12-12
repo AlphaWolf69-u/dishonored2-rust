@@ -96,26 +96,29 @@ impl PositionDepthProgram {
         device: &RenderDevice,
         vertices: &bevy::mesh::VertexBufferLayout,
     ) -> RenderPipeline {
-        device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("position depth/stencil"),
-            layout: Some(&self.layout),
-            vertex: RawVertexState {
-                module: &self.module,
-                entry_point: Some("position_depth"),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: vertices.array_stride,
-                    step_mode: vertices.step_mode,
-                    attributes: &vertices.attributes,
-                }],
+        crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("position depth/stencil"),
+                layout: Some(&self.layout),
+                vertex: RawVertexState {
+                    module: &self.module,
+                    entry_point: Some("position_depth"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: vertices.array_stride,
+                        step_mode: vertices.step_mode,
+                        attributes: &vertices.attributes,
+                    }],
+                },
+                fragment: None,
+                primitive: self.primitive,
+                depth_stencil: Some(self.depth.clone()),
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: None,
-            primitive: self.primitive,
-            depth_stencil: Some(self.depth.clone()),
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        )
     }
 }
 

@@ -2,7 +2,8 @@ param(
     [string]$SourceDirectory = $PSScriptRoot,
     [string]$TargetDirectory = (Join-Path $PSScriptRoot 'target'),
     [switch]$Offline,
-    [switch]$InstallOnly
+    [switch]$InstallOnly,
+    [switch]$SkipShaderPreparation
 )
 $ErrorActionPreference = 'Stop'
 $targetRoot = [IO.Path]::GetFullPath($TargetDirectory)
@@ -27,10 +28,58 @@ if (!$InstallOnly) {
     $previousTargetDirectory = $env:CARGO_TARGET_DIR
     try {
         $env:CARGO_TARGET_DIR = $targetRoot
-        $arguments = @('build', '--manifest-path', $manifestPath, '--locked', '--release', '--features', 'game', '--bin', 'dishonored2-rust-build')
+        $arguments = @('build', '--manifest-path', $manifestPath, '--locked', '--release', '--features', 'game', '--bin', 'dishonored2-rust-build', '--bin', 'shader-prepare')
         if ($Offline) { $arguments += '--offline' }
         & cargo @arguments
         if ($LASTEXITCODE -ne 0) { throw "Release game build failed with exit code $LASTEXITCODE" }
+        if (!$SkipShaderPreparation) {
+            $preparationDirectory = Join-Path $targetRoot 'shader-prepared'
+            if (Test-Path -LiteralPath $preparationDirectory) { Remove-Item -LiteralPath $preparationDirectory -Recurse -Force }
+            New-Item -ItemType Directory -Path $preparationDirectory | Out-Null
+            $preparationExecutable = Join-Path $releaseDirectory 'shader-prepare.exe'
+            $previousGameBase = $env:DH2_GAME_BASE
+            $previousCache = $env:DH2_SHADER_CACHE_DIR
+            $previousShippedCache = $env:DH2_SHADER_SHIPPED_CACHE_DIR
+            $previousPreparation = $env:DH2_SHADER_PREPARE
+            $previousOffscreen = $env:DH2_BENCHMARK_OFFSCREEN
+            $previousBenchmarkSeconds = $env:DH2_BENCHMARK_SECONDS
+            $previousBenchmarkWarmup = $env:DH2_BENCHMARK_WARMUP_SECONDS
+            try {
+                if (!$env:DH2_GAME_BASE) { $env:DH2_GAME_BASE = Join-Path ${env:ProgramFiles(x86)} 'Steam\steamapps\common\Dishonored2\base' }
+                $env:DH2_SHADER_CACHE_DIR = $preparationDirectory
+                $env:DH2_SHADER_SHIPPED_CACHE_DIR = Join-Path $preparationDirectory 'no-shipped-cache'
+                $env:DH2_SHADER_PREPARE = '1'
+                $env:DH2_BENCHMARK_OFFSCREEN = '1'
+                $env:DH2_BENCHMARK_SECONDS = '3'
+                $env:DH2_BENCHMARK_WARMUP_SECONDS = '0'
+                & $preparationExecutable
+                if ($LASTEXITCODE -ne 0) { throw "Shader preparation failed with exit code $LASTEXITCODE" }
+            } finally {
+                $env:DH2_GAME_BASE = $previousGameBase
+                $env:DH2_SHADER_CACHE_DIR = $previousCache
+                $env:DH2_SHADER_SHIPPED_CACHE_DIR = $previousShippedCache
+                $env:DH2_SHADER_PREPARE = $previousPreparation
+                $env:DH2_BENCHMARK_OFFSCREEN = $previousOffscreen
+                $env:DH2_BENCHMARK_SECONDS = $previousBenchmarkSeconds
+                $env:DH2_BENCHMARK_WARMUP_SECONDS = $previousBenchmarkWarmup
+            }
+            $preparedShaders = @(Get-ChildItem -LiteralPath $preparationDirectory -Filter '*.bin' -File -ErrorAction SilentlyContinue)
+            if ($preparedShaders.Count -eq 0) { throw 'Shader preparation completed without producing D3D12 shader records' }
+            $shippedDirectory = Join-Path $snapshot 'assets\shaders\dx12-cache'
+            $existingShippedShaders = @(Get-ChildItem -LiteralPath $shippedDirectory -Filter '*.bin' -File -ErrorAction SilentlyContinue)
+            Write-Output "Shader inventory: $($existingShippedShaders.Count) shipped records plus $($preparedShaders.Count) records prepared by the offline renderer"
+            foreach ($record in @($existingShippedShaders + $preparedShaders)) {
+                $bytes = [IO.File]::ReadAllBytes($record.FullName)
+                if ($bytes.Length -lt 16) { throw "Invalid shader record: $($record.Name)" }
+                $keyLength = [BitConverter]::ToInt64($bytes, 0)
+                if ($keyLength -le 0 -or $keyLength -gt $bytes.Length - 8 -or $bytes.Length -le 8 + $keyLength) {
+                    throw "Invalid shader record key: $($record.Name)"
+                }
+            }
+            New-Item -ItemType Directory -Path $shippedDirectory -Force | Out-Null
+            Copy-Item -Path (Join-Path $preparationDirectory '*.bin') -Destination $shippedDirectory -Force
+            Get-ChildItem -LiteralPath $shippedDirectory -File | ForEach-Object { $_.IsReadOnly = $true }
+        }
     } finally {
         $env:CARGO_TARGET_DIR = $previousTargetDirectory
     }

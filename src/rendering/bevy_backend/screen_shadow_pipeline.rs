@@ -199,31 +199,34 @@ impl ScreenShadowPipelines {
             immediate_size: 0,
         });
         let pipeline = |entry, target, depth| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("screen_vertex"),
-                    compilation_options: PipelineCompilationOptions::default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("screen_vertex"),
+                        compilation_options: PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: PrimitiveState {
+                        topology: PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: depth,
+                    multisample: MultisampleState::default(),
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: PipelineCompilationOptions::default(),
+                        targets: &[Some(target)],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                primitive: PrimitiveState {
-                    topology: PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: depth,
-                multisample: MultisampleState::default(),
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: PipelineCompilationOptions::default(),
-                    targets: &[Some(target)],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let visibility = pipeline("screen_visibility", visibility_target, visibility_depth);
         let bilateral = pipeline("screen_bilateral", bilateral_target, None);
@@ -477,31 +480,34 @@ impl DwaoBlurPipeline {
             bind_group_layouts: &[Some(common), Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("PostFX_DWAOBlur original program"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module,
-                entry_point: Some("screen_dwao_vertex"),
-                compilation_options: PipelineCompilationOptions::default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("PostFX_DWAOBlur original program"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module,
+                    entry_point: Some("screen_dwao_vertex"),
+                    compilation_options: PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: PrimitiveState {
+                    topology: PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(depth),
+                multisample: MultisampleState::default(),
+                fragment: Some(RawFragmentState {
+                    module,
+                    entry_point: Some("screen_dwao_blur"),
+                    compilation_options: PipelineCompilationOptions::default(),
+                    targets: &[Some(target)],
+                }),
+                multiview_mask: None,
+                cache: None,
             },
-            primitive: PrimitiveState {
-                topology: PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(depth),
-            multisample: MultisampleState::default(),
-            fragment: Some(RawFragmentState {
-                module,
-                entry_point: Some("screen_dwao_blur"),
-                compilation_options: PipelineCompilationOptions::default(),
-                targets: &[Some(target)],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Self { layout, pipeline }
     }
 

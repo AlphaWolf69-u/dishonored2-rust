@@ -60,44 +60,47 @@ impl OceanWaterLine {
         let target = crate::render_state::blend_state(&state).targets[0]
             .ok_or("water-line program has no colour output")?;
         let (front_face, cull_mode) = super::pipeline_state::mesh_raster(&state, false);
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("ocean water-line mask"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("vertex"),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: 20,
-                    step_mode: VertexStepMode::Vertex,
-                    attributes: &[VertexAttribute {
-                        format: VertexFormat::Float32x3,
-                        offset: 0,
-                        shader_location: 0,
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("ocean water-line mask"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("vertex"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: 20,
+                        step_mode: VertexStepMode::Vertex,
+                        attributes: &[VertexAttribute {
+                            format: VertexFormat::Float32x3,
+                            offset: 0,
+                            shader_location: 0,
+                        }],
                     }],
-                }],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::R8Unorm,
+                        blend: super::pipeline_state::blend_target(target)?,
+                        write_mask: ColorWrites::from_bits_truncate(u32::from(target.write_mask))
+                            & ColorWrites::RED,
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    front_face,
+                    cull_mode,
+                    ..default()
+                },
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::R8Unorm,
-                    blend: super::pipeline_state::blend_target(target)?,
-                    write_mask: ColorWrites::from_bits_truncate(u32::from(target.write_mask))
-                        & ColorWrites::RED,
-                })],
-            }),
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode,
-                ..default()
-            },
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let texture = device.create_texture(&TextureDescriptor {
             label: Some("depth water line"),
             size: Extent3d {

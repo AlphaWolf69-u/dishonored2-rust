@@ -106,14 +106,17 @@ impl AutofocusPass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
-            label: Some("autofocus"),
-            layout: Some(&pipeline_layout),
-            module: &shader,
-            entry_point: Some("focus_update"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::compute(
+            device,
+            &RawComputePipelineDescriptor {
+                label: Some("autofocus"),
+                layout: Some(&pipeline_layout),
+                module: &shader,
+                entry_point: Some("focus_update"),
+                compilation_options: Default::default(),
+                cache: None,
+            },
+        );
         let parameters = device.create_buffer(&BufferDescriptor {
             label: Some("autofocus parameters"),
             size: 64,

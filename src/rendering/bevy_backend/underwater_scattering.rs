@@ -188,37 +188,10 @@ impl UnderwaterScatteringPass {
         });
         let blend = crate::render_state::blend_state(&program.state).targets[0]
             .ok_or("underwater blend state absent")?;
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("underwater fog radiance"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("underwater_vertex"),
-                compilation_options: default(),
-                buffers: &[],
-            },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("underwater_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::Rgba16Float,
-                    blend: super::pipeline_state::blend_target(blend)?,
-                    write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)),
-                })],
-            }),
-            primitive: PrimitiveState {
-                cull_mode: None,
-                ..default()
-            },
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        let make = |entry: &'static str, format, blend, write_mask| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("underwater fog radiance"),
                 layout: None,
                 vertex: RawVertexState {
                     module: &shader,
@@ -228,12 +201,12 @@ impl UnderwaterScatteringPass {
                 },
                 fragment: Some(RawFragmentState {
                     module: &shader,
-                    entry_point: Some(entry),
+                    entry_point: Some("underwater_fragment"),
                     compilation_options: default(),
                     targets: &[Some(ColorTargetState {
-                        format,
-                        blend,
-                        write_mask,
+                        format: TextureFormat::Rgba16Float,
+                        blend: super::pipeline_state::blend_target(blend)?,
+                        write_mask: ColorWrites::from_bits_truncate(u32::from(blend.write_mask)),
                     })],
                 }),
                 primitive: PrimitiveState {
@@ -244,7 +217,40 @@ impl UnderwaterScatteringPass {
                 multisample: default(),
                 multiview_mask: None,
                 cache: None,
-            })
+            },
+        );
+        let make = |entry: &'static str, format, blend, write_mask| {
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    vertex: RawVertexState {
+                        module: &shader,
+                        entry_point: Some("underwater_vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &shader,
+                        entry_point: Some(entry),
+                        compilation_options: default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend,
+                            write_mask,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        cull_mode: None,
+                        ..default()
+                    },
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
         };
         let ray_pipelines = program
             .ray_states

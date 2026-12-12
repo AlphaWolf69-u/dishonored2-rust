@@ -126,58 +126,61 @@ impl ColourDownscalePass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let draw = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("colour downscale"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some(if geometry {
-                    "downscale_mesh_vertex"
-                } else {
-                    "downscale_vertex"
-                }),
-                compilation_options: Default::default(),
-                buffers: if geometry {
-                    &[RawVertexBufferLayout {
-                        array_stride: 20,
-                        step_mode: VertexStepMode::Vertex,
-                        attributes: &[
-                            VertexAttribute {
-                                format: VertexFormat::Float32x3,
-                                offset: 0,
-                                shader_location: 0,
-                            },
-                            VertexAttribute {
-                                format: VertexFormat::Float32x2,
-                                offset: 12,
-                                shader_location: 1,
-                            },
-                        ],
-                    }]
-                } else {
-                    &[]
+        let draw = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("colour downscale"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some(if geometry {
+                        "downscale_mesh_vertex"
+                    } else {
+                        "downscale_vertex"
+                    }),
+                    compilation_options: Default::default(),
+                    buffers: if geometry {
+                        &[RawVertexBufferLayout {
+                            array_stride: 20,
+                            step_mode: VertexStepMode::Vertex,
+                            attributes: &[
+                                VertexAttribute {
+                                    format: VertexFormat::Float32x3,
+                                    offset: 0,
+                                    shader_location: 0,
+                                },
+                                VertexAttribute {
+                                    format: VertexFormat::Float32x2,
+                                    offset: 12,
+                                    shader_location: 1,
+                                },
+                            ],
+                        }]
+                    } else {
+                        &[]
+                    },
                 },
-            },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some(if geometry {
-                    "downscale_mesh_fragment"
-                } else {
-                    "downscale_fragment"
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some(if geometry {
+                        "downscale_mesh_fragment"
+                    } else {
+                        "downscale_fragment"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: &[Some(ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    })],
                 }),
-                compilation_options: Default::default(),
-                targets: &[Some(ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            },
+        );
         let sampler = |filter| {
             device.create_sampler(&SamplerDescriptor {
                 address_mode_u: AddressMode::ClampToEdge,

@@ -247,35 +247,38 @@ impl SkyMaskPipeline {
                 write_mask: ColorWrites::RED,
             }),
         ];
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("sky colour and fog density MRT"),
-            layout: Some(&layout),
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("sky_mask_vertex"),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: vertex.array_stride,
-                    step_mode: vertex.step_mode,
-                    attributes: &vertex.attributes,
-                }],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("sky colour and fog density MRT"),
+                layout: Some(&layout),
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("sky_mask_vertex"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: vertex.array_stride,
+                        step_mode: vertex.step_mode,
+                        attributes: &vertex.attributes,
+                    }],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some("sky_mask_fragment"),
+                    compilation_options: default(),
+                    targets: &targets,
+                }),
+                primitive: PrimitiveState {
+                    front_face,
+                    cull_mode,
+                    ..default()
+                },
+                depth_stencil: Some(super::shadow_pipeline::depth_stencil_gpu(&prepared, depth)?),
+                multisample: MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some("sky_mask_fragment"),
-                compilation_options: default(),
-                targets: &targets,
-            }),
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode,
-                ..default()
-            },
-            depth_stencil: Some(super::shadow_pipeline::depth_stencil_gpu(&prepared, depth)?),
-            multisample: MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Ok(Self {
             pipeline,
             view_layout,

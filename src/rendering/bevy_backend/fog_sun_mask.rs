@@ -150,37 +150,40 @@ impl FogSunMaskPipelines {
                 ("SUN_DEPTH_SCALE_X", f64::from(depth_scale[0])),
                 ("SUN_DEPTH_SCALE_Y", f64::from(depth_scale[1])),
             ];
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("projected sun colour mask"),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("fog_sun_vertex"),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
-                        ..default()
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("projected sun colour mask"),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("fog_sun_vertex"),
+                        compilation_options: PipelineCompilationOptions {
+                            constants: &constants,
+                            ..default()
+                        },
+                        buffers: &[],
                     },
-                    buffers: &[],
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some("fog_sun_fragment"),
+                        compilation_options: PipelineCompilationOptions {
+                            constants: &constants,
+                            ..default()
+                        },
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: default(),
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some("fog_sun_fragment"),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
-                        ..default()
-                    },
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::Rgba16Float,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: default(),
-                depth_stencil: None,
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         });
         Self { layout, pipelines }
     }

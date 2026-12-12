@@ -267,6 +267,9 @@ pub fn initialize() {
         "DH2_BORDERLESS",
         "DH2_BENCHMARK_SIZE",
         "DH2_GAME_BASE",
+        "DH2_SHADER_SHIPPED_CACHE_DIR",
+        "DH2_SHADER_CACHE_DIR",
+        "DH2_SHADER_PREPARE",
         "DH2_REWRITE_HOME",
     ] {
         record(&format!("{name}={:?}", std::env::var_os(name)));

@@ -199,34 +199,37 @@ impl FogFilterPipelines {
                 ("FOG_GAUSSIAN", f64::from((index & 1) as u32)),
                 ("FOG_GODRAYS", f64::from((index >> 1) as u32)),
             ];
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("fog depth-aware filter"),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("vertex"),
-                    compilation_options: default(),
-                    buffers: &[],
-                },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some("fragment"),
-                    compilation_options: PipelineCompilationOptions {
-                        constants: &constants,
-                        ..default()
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("fog depth-aware filter"),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("vertex"),
+                        compilation_options: default(),
+                        buffers: &[],
                     },
-                    targets: &[Some(ColorTargetState {
-                        format: TextureFormat::Rgba16Float,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: default(),
-                depth_stencil: None,
-                multisample: default(),
-                multiview_mask: None,
-                cache: None,
-            })
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some("fragment"),
+                        compilation_options: PipelineCompilationOptions {
+                            constants: &constants,
+                            ..default()
+                        },
+                        targets: &[Some(ColorTargetState {
+                            format: TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: default(),
+                    depth_stencil: None,
+                    multisample: default(),
+                    multiview_mask: None,
+                    cache: None,
+                },
+            )
         });
         Self { layout, pipelines }
     }

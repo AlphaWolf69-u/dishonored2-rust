@@ -62,42 +62,47 @@ impl TlfPipelines {
             depth_fail_op: StencilOperation::Keep,
             pass_op: StencilOperation::Keep,
         };
-        Ok(device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("unhackDepthBuffer stencil-one pixels"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &self.depth_copy_2d,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers,
-            },
-            fragment: Some(RawFragmentState {
-                module: &self.depth_copy_2d,
-                entry_point: Some("unhack"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: PrimitiveState {
-                front_face: FrontFace::Cw,
-                cull_mode: None,
-                ..Default::default()
-            },
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-            depth_stencil: Some(DepthStencilState {
-                format,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(CompareFunction::Always),
-                stencil: StencilState {
-                    front: keep_equal,
-                    back: keep_equal,
-                    read_mask: 1,
-                    write_mask: 1,
+        Ok(
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("unhackDepthBuffer stencil-one pixels"),
+                    layout: None,
+                    vertex: RawVertexState {
+                        module: &self.depth_copy_2d,
+                        entry_point: Some("vertex"),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &self.depth_copy_2d,
+                        entry_point: Some("unhack"),
+                        compilation_options: Default::default(),
+                        targets: &[],
+                    }),
+                    primitive: PrimitiveState {
+                        front_face: FrontFace::Cw,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
+                    depth_stencil: Some(DepthStencilState {
+                        format,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(CompareFunction::Always),
+                        stencil: StencilState {
+                            front: keep_equal,
+                            back: keep_equal,
+                            read_mask: 1,
+                            write_mask: 1,
+                        },
+                        bias: Default::default(),
+                    }),
                 },
-                bias: Default::default(),
-            }),
-        }))
+            ),
+        )
     }
 
     /// Capture82270 events25931/25946: point-clamp 2D depth copy/min-gather,
@@ -137,30 +142,33 @@ impl TlfPipelines {
         depth: bevy::render::render_resource::DepthStencilState,
     ) -> bevy::render::render_resource::RenderPipeline {
         use bevy::render::render_resource::*;
-        device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("2D depth copy/downscale"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &self.depth_copy_2d,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers,
+        crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("2D depth copy/downscale"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &self.depth_copy_2d,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers,
+                },
+                fragment: Some(RawFragmentState {
+                    module: &self.depth_copy_2d,
+                    entry_point: Some(if downscale { "downscale" } else { "identity" }),
+                    compilation_options: Default::default(),
+                    targets: &[],
+                }),
+                primitive: PrimitiveState {
+                    front_face: FrontFace::Cw,
+                    ..Default::default()
+                },
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+                depth_stencil: Some(depth),
             },
-            fragment: Some(RawFragmentState {
-                module: &self.depth_copy_2d,
-                entry_point: Some(if downscale { "downscale" } else { "identity" }),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: PrimitiveState {
-                front_face: FrontFace::Cw,
-                ..Default::default()
-            },
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-            depth_stencil: Some(depth),
-        })
+        )
     }
 }
 
@@ -172,14 +180,17 @@ impl FromWorld for TlfPipelines {
                 label: Some(entry),
                 source: ShaderSource::Wgsl(source.into()),
             });
-            device.create_compute_pipeline(&RawComputePipelineDescriptor {
-                label: Some(entry),
-                layout: None,
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+            crate::rendering::bevy_backend::pipeline_preparation::compute(
+                device,
+                &RawComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: None,
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                },
+            )
         };
         Self {
             area_copy: compile(

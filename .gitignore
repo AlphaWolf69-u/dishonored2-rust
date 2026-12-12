@@ -49,3 +49,6 @@
 **/*.exe
 **/*.dll
 **/*.dmp
+
+!/assets/shaders/dx12-cache/
+!/assets/shaders/dx12-cache/*.bin

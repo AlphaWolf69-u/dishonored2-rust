@@ -48,34 +48,37 @@ impl RayVisibilityFilter {
                     .into(),
             ),
         });
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("ray visibility expansion"),
-            layout: None,
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("visibility_vertex"),
-                compilation_options: default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("ray visibility expansion"),
+                layout: None,
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("visibility_vertex"),
+                    compilation_options: default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some("visibility_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::R8Unorm,
+                        blend: None,
+                        write_mask: ColorWrites::RED,
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    cull_mode: None,
+                    ..default()
+                },
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some("visibility_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::R8Unorm,
-                    blend: None,
-                    write_mask: ColorWrites::RED,
-                })],
-            }),
-            primitive: PrimitiveState {
-                cull_mode: None,
-                ..default()
-            },
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         Self {
             extent,
             _scratch: scratch,

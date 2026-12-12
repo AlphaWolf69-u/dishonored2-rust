@@ -228,34 +228,37 @@ impl FilterPrograms {
             source: ShaderSource::Wgsl(FILTER_SHADER_SOURCE.into()),
         });
         let pipeline = |entry: &'static str| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("filter_vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("filter_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let sampler = device.create_sampler(&SamplerDescriptor {
             label: Some("flash filter"),
@@ -308,34 +311,37 @@ impl TransferPrograms {
             source: ShaderSource::Wgsl(TRANSFER_SHADER_SOURCE.into()),
         });
         let pipeline = |entry: &'static str, format: TextureFormat| {
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some("transfer_vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some("transfer_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(ColorTargetState {
-                        format,
-                        blend: None,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         // An sRGB or floating-point view target holds linear colour that is
         // sRGB-encoded on output; only a plain UNORM target holds it as shown.
@@ -589,40 +595,43 @@ impl Programs {
             } else {
                 StencilState::default()
             };
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some("flash ui"),
-                layout: Some(layout),
-                vertex: RawVertexState {
-                    module,
-                    entry_point: Some("flash_vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &[vertex_layout()],
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some("flash ui"),
+                    layout: Some(layout),
+                    vertex: RawVertexState {
+                        module,
+                        entry_point: Some("flash_vertex"),
+                        compilation_options: Default::default(),
+                        buffers: &[vertex_layout()],
+                    },
+                    fragment: Some(RawFragmentState {
+                        module,
+                        entry_point: Some("flash_fragment"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend: Some(blend),
+                            write_mask,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(DepthStencilState {
+                        format: STENCIL_FORMAT,
+                        depth_write_enabled: None,
+                        depth_compare: None,
+                        stencil,
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module,
-                    entry_point: Some("flash_fragment"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(ColorTargetState {
-                        format,
-                        blend: Some(blend),
-                        write_mask,
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(DepthStencilState {
-                    format: STENCIL_FORMAT,
-                    depth_write_enabled: None,
-                    depth_compare: None,
-                    stencil,
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         })
     }
 }

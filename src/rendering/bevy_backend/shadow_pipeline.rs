@@ -987,46 +987,49 @@ impl ShadowDepthPipeline {
             source: ShaderSource::Wgsl(shader_source.into()),
         });
         let layout = shadow_pipeline_layout(device, program);
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("resolved rigid depth pipeline"),
-            layout: Some(&layout),
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some(
-                    if matches!(
-                        program,
-                        ShadowDepthProgram::WorldAlpha | ShadowDepthProgram::WorldVistaAlpha
-                    ) {
-                        "vertex_alpha"
-                    } else if program == ShadowDepthProgram::WorldVegetationFixed {
-                        "vertex_fixed"
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("resolved rigid depth pipeline"),
+                layout: Some(&layout),
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some(
+                        if matches!(
+                            program,
+                            ShadowDepthProgram::WorldAlpha | ShadowDepthProgram::WorldVistaAlpha
+                        ) {
+                            "vertex_alpha"
+                        } else if program == ShadowDepthProgram::WorldVegetationFixed {
+                            "vertex_fixed"
+                        } else {
+                            "vertex"
+                        },
+                    ),
+                    compilation_options: Default::default(),
+                    buffers: std::slice::from_ref(vertex_layout),
+                },
+                fragment: alpha_test.then_some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some(if program == ShadowDepthProgram::WorldVistaAlpha {
+                        "fragment_vista"
                     } else {
-                        "vertex"
-                    },
-                ),
-                compilation_options: Default::default(),
-                buffers: std::slice::from_ref(vertex_layout),
-            },
-            fragment: alpha_test.then_some(RawFragmentState {
-                module: &shader,
-                entry_point: Some(if program == ShadowDepthProgram::WorldVistaAlpha {
-                    "fragment_vista"
-                } else {
-                    "fragment"
+                        "fragment"
+                    }),
+                    compilation_options: Default::default(),
+                    targets: &[],
                 }),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive,
-            multisample: MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
+                primitive,
+                multisample: MultisampleState {
+                    count: 1,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview_mask: None,
+                cache: None,
+                depth_stencil: Some(depth_state),
             },
-            multiview_mask: None,
-            cache: None,
-            depth_stencil: Some(depth_state),
-        });
+        );
         Ok(Self {
             pipeline,
             format,

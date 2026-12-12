@@ -47,35 +47,38 @@ impl FogPipelines {
                 step_mode: VertexStepMode::Vertex,
                 attributes: &attributes,
             }];
-            device.create_render_pipeline(&RawRenderPipelineDescriptor {
-                label: Some(name),
-                layout: None,
-                vertex: RawVertexState {
-                    module: &module,
-                    entry_point: Some(vertex),
-                    compilation_options: default(),
-                    buffers: if interior { &vertices } else { &[] },
+            crate::rendering::bevy_backend::pipeline_preparation::render(
+                device,
+                &RawRenderPipelineDescriptor {
+                    label: Some(name),
+                    layout: None,
+                    vertex: RawVertexState {
+                        module: &module,
+                        entry_point: Some(vertex),
+                        compilation_options: default(),
+                        buffers: if interior { &vertices } else { &[] },
+                    },
+                    fragment: Some(RawFragmentState {
+                        module: &module,
+                        entry_point: Some(fragment),
+                        compilation_options: default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: PrimitiveState {
+                        front_face: FrontFace::Cw,
+                        cull_mode: None,
+                        ..default()
+                    },
+                    depth_stencil: None,
+                    multisample: MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                fragment: Some(RawFragmentState {
-                    module: &module,
-                    entry_point: Some(fragment),
-                    compilation_options: default(),
-                    targets: &[Some(ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                }),
-                primitive: PrimitiveState {
-                    front_face: FrontFace::Cw,
-                    cull_mode: None,
-                    ..default()
-                },
-                depth_stencil: None,
-                multisample: MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            )
         };
         let additive = BlendState {
             color: BlendComponent {
@@ -231,45 +234,48 @@ impl FogPipelines {
             ],
             immediate_size: 0,
         });
-        device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("fog shared mesh signed depth"),
-            layout: Some(&layout),
-            vertex: RawVertexState {
-                module: &self.module,
-                entry_point: Some("fog_interior_mesh_vertex"),
-                compilation_options: default(),
-                buffers: &[RawVertexBufferLayout {
-                    array_stride: vertex.array_stride,
-                    step_mode: vertex.step_mode,
-                    attributes: &vertex.attributes,
-                }],
+        crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("fog shared mesh signed depth"),
+                layout: Some(&layout),
+                vertex: RawVertexState {
+                    module: &self.module,
+                    entry_point: Some("fog_interior_mesh_vertex"),
+                    compilation_options: default(),
+                    buffers: &[RawVertexBufferLayout {
+                        array_stride: vertex.array_stride,
+                        step_mode: vertex.step_mode,
+                        attributes: &vertex.attributes,
+                    }],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &self.module,
+                    entry_point: Some("fog_interior_fragment"),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::R16Float,
+                        blend: Some(BlendState {
+                            color: BlendComponent {
+                                src_factor: BlendFactor::One,
+                                dst_factor: BlendFactor::One,
+                                operation: BlendOperation::Add,
+                            },
+                            alpha: BlendComponent::REPLACE,
+                        }),
+                        write_mask: ColorWrites::RED,
+                    })],
+                }),
+                primitive: PrimitiveState {
+                    front_face,
+                    cull_mode: None,
+                    ..default()
+                },
+                depth_stencil: None,
+                multisample: MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &self.module,
-                entry_point: Some("fog_interior_fragment"),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::R16Float,
-                    blend: Some(BlendState {
-                        color: BlendComponent {
-                            src_factor: BlendFactor::One,
-                            dst_factor: BlendFactor::One,
-                            operation: BlendOperation::Add,
-                        },
-                        alpha: BlendComponent::REPLACE,
-                    }),
-                    write_mask: ColorWrites::RED,
-                })],
-            }),
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode: None,
-                ..default()
-            },
-            depth_stencil: None,
-            multisample: MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        )
     }
 }

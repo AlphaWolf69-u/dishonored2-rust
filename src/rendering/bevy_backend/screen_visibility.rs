@@ -41,7 +41,7 @@ impl ScreenVisibilityFilter {
         output: &TextureView,
         extent: [u32; 2],
         state: [u32; 9],
-        depth_default: Option<&TextureView>,
+        hbao_depth_source: Option<&TextureView>,
     ) -> Result<Self, String> {
         if depth.sample_count() != 1
             || [depth.width(), depth.height()] != extent
@@ -86,7 +86,7 @@ impl ScreenVisibilityFilter {
             Some("screen packed depth input"),
             &[
                 uniform_entry,
-                if depth_default.is_some() {
+                if hbao_depth_source.is_some() {
                     texture_entry(9, TextureSampleType::Float { filterable: false })
                 } else {
                     texture_entry(2, TextureSampleType::Depth)
@@ -99,35 +99,38 @@ impl ScreenVisibilityFilter {
             bind_group_layouts: &[Some(&pack_layout)],
             immediate_size: 0,
         });
-        let pack = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("screen packed depth"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &module,
-                entry_point: Some("screen_vertex"),
-                compilation_options: default(),
-                buffers: &[],
-            },
-            fragment: Some(RawFragmentState {
-                module: &module,
-                entry_point: Some(if depth_default.is_some() {
-                    "screen_pack_default_depth"
-                } else {
-                    "screen_pack_depth"
+        let pack = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("screen packed depth"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &module,
+                    entry_point: Some("screen_vertex"),
+                    compilation_options: default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &module,
+                    entry_point: Some(if hbao_depth_source.is_some() {
+                        "screen_pack_default_depth"
+                    } else {
+                        "screen_pack_depth"
+                    }),
+                    compilation_options: default(),
+                    targets: &[Some(ColorTargetState {
+                        format: TextureFormat::Rgba8Unorm,
+                        blend: None,
+                        write_mask: ColorWrites::GREEN | ColorWrites::BLUE | ColorWrites::ALPHA,
+                    })],
                 }),
-                compilation_options: default(),
-                targets: &[Some(ColorTargetState {
-                    format: TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: ColorWrites::GREEN | ColorWrites::BLUE | ColorWrites::ALPHA,
-                })],
-            }),
-            primitive: default(),
-            depth_stencil: None,
-            multisample: default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                primitive: default(),
+                depth_stencil: None,
+                multisample: default(),
+                multiview_mask: None,
+                cache: None,
+            },
+        );
         let blur_depth = crate::shadow_pipeline::depth_stencil_gpu(&state, depth.format())?;
         let blur = std::array::from_fn(|i| {
             DwaoBlurPipeline::with_layout(
@@ -186,8 +189,8 @@ impl ScreenVisibilityFilter {
                     resource: parameters.as_entire_binding(),
                 },
                 BindGroupEntry {
-                    binding: if depth_default.is_some() { 9 } else { 2 },
-                    resource: BindingResource::TextureView(depth_default.unwrap_or(&sampled_depth)),
+                    binding: if hbao_depth_source.is_some() { 9 } else { 2 },
+                    resource: BindingResource::TextureView(hbao_depth_source.unwrap_or(&sampled_depth)),
                 },
             ],
         );

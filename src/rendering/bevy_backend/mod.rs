@@ -161,6 +161,8 @@ pub mod ocean_waves;
 #[cfg(feature = "game")]
 pub mod physics_queries;
 #[cfg(feature = "game")]
+pub(crate) mod pipeline_preparation;
+#[cfg(feature = "game")]
 pub mod pipeline_state;
 #[cfg(feature = "game")]
 pub mod position_depth;

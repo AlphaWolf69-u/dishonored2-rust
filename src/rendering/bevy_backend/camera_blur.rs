@@ -181,31 +181,34 @@ impl CameraBlurPass {
             .depth_format
             .map(|format| super::pipeline_state::depth_stencil_gpu(&config.state, format))
             .transpose()?;
-        let pipeline = device.create_render_pipeline(&RawRenderPipelineDescriptor {
-            label: Some("camera colour blur"),
-            layout: Some(&pipeline_layout),
-            vertex: RawVertexState {
-                module: &shader,
-                entry_point: Some("dof_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
+        let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
+            device,
+            &RawRenderPipelineDescriptor {
+                label: Some("camera colour blur"),
+                layout: Some(&pipeline_layout),
+                vertex: RawVertexState {
+                    module: &shader,
+                    entry_point: Some("dof_vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(RawFragmentState {
+                    module: &shader,
+                    entry_point: Some(if mrt { "dof_mrt" } else { "dof_single" }),
+                    compilation_options: Default::default(),
+                    targets: &targets,
+                }),
+                primitive: PrimitiveState {
+                    front_face,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
             },
-            fragment: Some(RawFragmentState {
-                module: &shader,
-                entry_point: Some(if mrt { "dof_mrt" } else { "dof_single" }),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            primitive: PrimitiveState {
-                front_face,
-                cull_mode,
-                ..Default::default()
-            },
-            depth_stencil,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
         let sampler = |mode| {
             device.create_sampler(&SamplerDescriptor {
                 min_filter: FilterMode::Linear,
