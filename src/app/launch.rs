@@ -379,11 +379,9 @@ pub(super) fn build(
         plugins = plugins.disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
     }
     app.add_plugins(plugins);
-    if let Some(render) = app.get_sub_app_mut(RenderApp) {
-        render.insert_resource(bevy::render::error_handler::RenderErrorHandler(
-            handle_render_error,
-        ));
-    }
+    app.insert_resource(bevy::render::error_handler::RenderErrorHandler(
+        handle_render_error,
+    ));
     if compute_threads.is_some() {
         println!(
             "Host compute workers: {}",
