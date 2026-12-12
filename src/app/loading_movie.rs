@@ -49,12 +49,26 @@ impl Movie {
         let translate = |fields: &[(String, crate::entities::Value)], key| {
             strings.lookup(atom(fields, key).unwrap_or("")).to_owned()
         };
+        let translate_display =
+            |fields: &[(String, crate::entities::Value)], key, fallback: &str| {
+                let value = translate(fields, key);
+                let normalized = value.trim();
+                if normalized.is_empty()
+                    || normalized.eq_ignore_ascii_case("lorem ipsum")
+                    || normalized.eq_ignore_ascii_case(atom(fields, key).unwrap_or(""))
+                {
+                    fallback.to_owned()
+                } else {
+                    value
+                }
+            };
+        let mission_name = translate_display(info, "m_missionName", map);
         let title = format!(
             "{} - {}",
             int(info, "m_missionIndex", -1),
-            translate(info, "m_missionName")
+            mission_name
         );
-        let mission_summary = translate(&edit, "m_missionSummary");
+        let mission_summary = translate_display(&edit, "m_missionSummary", &mission_name);
         let layout = match atom(info, "m_layoutType").unwrap_or("ARK_UI_LOADSCREEN_TYPE_DEFAULT") {
             "ARK_UI_LOADSCREEN_TYPE_DEFAULT" | "0" => 0,
             "ARK_UI_LOADSCREEN_TYPE_NO_TIPS" | "1" => 1,
