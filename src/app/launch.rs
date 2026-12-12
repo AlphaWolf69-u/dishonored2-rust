@@ -28,7 +28,7 @@ where
 
 fn finish_shader_preparation(
     time: Res<Time>,
-    mut elapsed: Local<f32>,
+    mut state: Local<(f32, f32, usize)>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if !crate::env_present!("DH2_SHADER_PREPARE")
@@ -36,11 +36,41 @@ fn finish_shader_preparation(
     {
         return;
     }
-    *elapsed += time.delta_secs();
-    if *elapsed >= 3.0 {
+    state.0 += time.delta_secs();
+    let count = std::env::var_os("DH2_SHADER_CACHE_DIR")
+        .and_then(|path| std::fs::read_dir(path).ok())
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "bin"))
+                .count()
+        })
+        .unwrap_or(0);
+    if count == state.2 {
+        state.1 += time.delta_secs();
+    } else {
+        state.1 = 0.0;
+        state.2 = count;
+    }
+    // Let post-load water, particle, shadow and material owners admit their
+    // final variants. Exit only after the generated cache has been stable for
+    // ten seconds, with a five-minute safety limit for a broken preparation.
+    if state.1 >= 10.0 {
         info!("offline shader preparation complete");
         exit.write(AppExit::Success);
+    } else if state.0 >= 300.0 {
+        error!("offline shader preparation did not reach a stable cache");
+        exit.write(AppExit::Error(std::num::NonZeroU8::new(1).unwrap()));
     }
+}
+
+fn handle_render_error(
+    error: &bevy::render::error_handler::RenderError,
+    _main_world: &mut World,
+    _render_world: &mut World,
+) -> bevy::render::error_handler::RenderErrorPolicy {
+    error!("Renderer error contained without terminating the client: {:?}", error.ty);
+    bevy::render::error_handler::RenderErrorPolicy::StopRendering
 }
 
 /// Host root for the immutable archive namespace. Declared before App so its
@@ -349,6 +379,11 @@ pub(super) fn build(
         plugins = plugins.disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
     }
     app.add_plugins(plugins);
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render.insert_resource(bevy::render::error_handler::RenderErrorHandler(
+            handle_render_error,
+        ));
+    }
     if compute_threads.is_some() {
         println!(
             "Host compute workers: {}",
