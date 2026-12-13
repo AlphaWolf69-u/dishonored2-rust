@@ -34,7 +34,8 @@ fn verify_registered_variant(kind: &str, label: Option<&str>) {
         let manifest_label = fields.next();
         source.is_some()
             && line_number.is_some()
-            && (manifest_label == Some(label) || manifest_label == Some("<dynamic>"))
+            && (manifest_label == Some(label)
+                || manifest_label.is_some_and(|value| value.starts_with("family:")))
     });
     if !registered {
         log::error!("{kind} pipeline variant is absent from the offline inventory: {label}");

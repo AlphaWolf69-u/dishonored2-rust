@@ -69,7 +69,10 @@ fn handle_render_error(
     _main_world: &mut World,
     _render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
-    error!("Renderer error contained without terminating the client: {:?}", error.ty);
+    error!(
+        "Renderer error contained without terminating the client: {:?}",
+        error.ty
+    );
     bevy::render::error_handler::RenderErrorPolicy::StopRendering
 }
 
@@ -1246,6 +1249,7 @@ pub fn prepare_shaders() {
 fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
     env::set_var("DH2_SHADER_PREPARE", "1");
     env::set_var("DH2_BENCHMARK_OFFSCREEN", "1");
+    env::set_var("WGPU_BACKEND", "dx12");
     if env::var_os("DH2_BENCHMARK_SECONDS").is_none() {
         env::set_var("DH2_BENCHMARK_SECONDS", "3");
     }
@@ -1255,8 +1259,7 @@ fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
     let Some(base) = crate::platform::game_folder::game_base_or_ask()? else {
         return Err("shader preparation requires an installed game base".into());
     };
-    let requested = env::var("DH2_SHADER_PREPARE_LEVEL")
-        .unwrap_or_else(|_| crate::assets::level::DEFAULT_LEVEL.to_owned());
+    let requested_level = env::var("DH2_SHADER_PREPARE_LEVEL").ok();
     let size = env::var("DH2_BENCHMARK_SIZE").unwrap_or_else(|_| "1920x1080".to_owned());
     let (width, height) = size
         .split_once('x')
@@ -1265,27 +1268,57 @@ fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
     if extent.min_element() == 0 {
         return Err("shader preparation dimensions must be positive".into());
     }
-    let mut runtime = build(
-        base,
-        requested,
-        HostMode::Offscreen {
-            extent,
-            pipelined: true,
-        },
-    )?;
-    while runtime.app.plugins_state() == bevy::app::PluginsState::Adding {
-        bevy::tasks::tick_global_task_pools_on_main_thread();
-        std::thread::yield_now();
+    let catalog = crate::archive::Catalog::shared(&base)?;
+    let mut levels = requested_level.into_iter().collect::<Vec<_>>();
+    if levels.is_empty() {
+        levels = catalog.paths_with_suffix(".bwm");
     }
-    runtime.app.finish();
-    runtime.app.cleanup();
-    loop {
-        match runtime.step().map_err(std::io::Error::other)? {
-            None => {}
-            Some(bevy::app::AppExit::Success) => return Ok(()),
-            Some(bevy::app::AppExit::Error(code)) => {
-                return Err(format!("shader preparation exited with error code {code}").into());
+    if levels.is_empty() {
+        levels.push(crate::assets::level::DEFAULT_LEVEL.to_owned());
+    }
+    let config_path = std::env::var_os("DH2_HOST_CONFIG_PATH");
+    let config_root =
+        std::env::temp_dir().join(format!("dh2-shader-preparation-{}", std::process::id()));
+    std::fs::create_dir_all(&config_root)?;
+    for (name, hbao) in [("dwao", 0), ("hbao", 1)] {
+        let config = config_root.join(format!("{name}.cfg"));
+        std::fs::write(&config, format!("r_hbao \"{hbao}\"\nr_skipSSAO \"0\"\n"))?;
+        env::set_var("DH2_HOST_CONFIG_PATH", &config);
+        for level in &levels {
+            info!("offline shader preparation: mode={name} level={level}");
+            let mut runtime = build(
+                base.clone(),
+                level.clone(),
+                HostMode::Offscreen {
+                    extent,
+                    pipelined: true,
+                },
+            )?;
+            while runtime.app.plugins_state() == bevy::app::PluginsState::Adding {
+                bevy::tasks::tick_global_task_pools_on_main_thread();
+                std::thread::yield_now();
+            }
+            runtime.app.finish();
+            runtime.app.cleanup();
+            loop {
+                match runtime.step().map_err(std::io::Error::other)? {
+                    None => {}
+                    Some(bevy::app::AppExit::Success) => break,
+                    Some(bevy::app::AppExit::Error(code)) => {
+                        return Err(format!(
+                            "shader preparation exited with error {code} for {name}/{level}"
+                        )
+                        .into());
+                    }
+                }
             }
         }
     }
+    if let Some(path) = config_path {
+        env::set_var("DH2_HOST_CONFIG_PATH", path);
+    } else {
+        env::remove_var("DH2_HOST_CONFIG_PATH");
+    }
+    let _ = std::fs::remove_dir_all(config_root);
+    Ok(())
 }
