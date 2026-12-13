@@ -1308,17 +1308,22 @@ fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
             }
             runtime.app.finish();
             runtime.app.cleanup();
+            let mut level_failed = false;
             loop {
                 match runtime.step().map_err(std::io::Error::other)? {
                     None => {}
                     Some(bevy::app::AppExit::Success) => break,
                     Some(bevy::app::AppExit::Error(code)) => {
-                        return Err(format!(
-                            "shader preparation exited with error {code} for {name}/{level}"
-                        )
-                        .into());
+                        error!(
+                            "offline shader preparation skipped level after runtime load error: mode={name} level={level} code={code}"
+                        );
+                        level_failed = true;
+                        break;
                     }
                 }
+            }
+            if level_failed {
+                continue;
             }
         }
     }
