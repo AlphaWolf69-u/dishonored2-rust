@@ -1261,6 +1261,9 @@ fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
     if env::var_os("DH2_BENCHMARK_WARMUP_SECONDS").is_none() {
         env::set_var("DH2_BENCHMARK_WARMUP_SECONDS", "0");
     }
+    if env::var_os("DH2_BENCHMARK_FRAMES").is_none() {
+        env::set_var("DH2_BENCHMARK_FRAMES", "0,1");
+    }
     let Some(base) = crate::platform::game_folder::game_base_or_ask()? else {
         return Err("shader preparation requires an installed game base".into());
     };
