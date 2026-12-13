@@ -49,6 +49,10 @@ if (!$InstallOnly) {
             $previousOffscreen = $env:DH2_BENCHMARK_OFFSCREEN
             $previousBenchmarkSeconds = $env:DH2_BENCHMARK_SECONDS
             $previousBenchmarkWarmup = $env:DH2_BENCHMARK_WARMUP_SECONDS
+            $previousBenchmarkFrames = $env:DH2_BENCHMARK_FRAMES
+            $previousPreparationLevel = $env:DH2_SHADER_PREPARE_LEVEL
+            $previousPreparationMode = $env:DH2_SHADER_PREPARE_MODE
+            $previousPreparationChild = $env:DH2_SHADER_PREPARE_CHILD
             try {
                 if (!$env:DH2_GAME_BASE) { $env:DH2_GAME_BASE = Join-Path ${env:ProgramFiles(x86)} 'Steam\steamapps\common\Dishonored2\base' }
                 $env:DH2_SHADER_CACHE_DIR = $preparationDirectory
@@ -59,6 +63,10 @@ if (!$InstallOnly) {
                 $env:DH2_BENCHMARK_OFFSCREEN = '1'
                 $env:DH2_BENCHMARK_SECONDS = '3'
                 $env:DH2_BENCHMARK_WARMUP_SECONDS = '0'
+                $env:DH2_BENCHMARK_FRAMES = '0,1'
+                Remove-Item Env:DH2_SHADER_PREPARE_LEVEL -ErrorAction SilentlyContinue
+                Remove-Item Env:DH2_SHADER_PREPARE_MODE -ErrorAction SilentlyContinue
+                Remove-Item Env:DH2_SHADER_PREPARE_CHILD -ErrorAction SilentlyContinue
                 & $preparationExecutable
                 if ($LASTEXITCODE -ne 0) { throw "Shader preparation failed with exit code $LASTEXITCODE" }
             } finally {
@@ -70,6 +78,10 @@ if (!$InstallOnly) {
                 $env:DH2_BENCHMARK_OFFSCREEN = $previousOffscreen
                 $env:DH2_BENCHMARK_SECONDS = $previousBenchmarkSeconds
                 $env:DH2_BENCHMARK_WARMUP_SECONDS = $previousBenchmarkWarmup
+                $env:DH2_BENCHMARK_FRAMES = $previousBenchmarkFrames
+                $env:DH2_SHADER_PREPARE_LEVEL = $previousPreparationLevel
+                $env:DH2_SHADER_PREPARE_MODE = $previousPreparationMode
+                $env:DH2_SHADER_PREPARE_CHILD = $previousPreparationChild
             }
             $preparedShaders = @(Get-ChildItem -LiteralPath $preparationDirectory -Filter '*.bin' -File -ErrorAction SilentlyContinue)
             if ($preparedShaders.Count -eq 0) { throw 'Shader preparation completed without producing D3D12 shader records' }
