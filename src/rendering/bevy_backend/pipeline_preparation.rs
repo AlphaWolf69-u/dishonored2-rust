@@ -12,6 +12,8 @@ use bevy::render::{
     },
     renderer::RenderDevice,
 };
+use std::fs::OpenOptions;
+use std::io::Write;
 
 /// Build-generated inventory of every renderer pipeline admission site. The
 /// offline preparation job owns the records for this inventory. Runtime code
@@ -42,11 +44,28 @@ fn verify_registered_variant(kind: &str, label: Option<&str>) {
     }
 }
 
+fn record_offline_variant(kind: &str, label: Option<&str>) {
+    if std::env::var_os("DH2_SHADER_PREPARE").is_none() {
+        return;
+    }
+    let Some(path) = std::env::var_os("DH2_SHADER_PREPARE_MANIFEST") else {
+        return;
+    };
+    let Some(label) = label else {
+        return;
+    };
+    let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) else {
+        return;
+    };
+    let _ = writeln!(file, "{kind}|{label}");
+}
+
 pub(crate) fn render(
     device: &RenderDevice,
     descriptor: &RawRenderPipelineDescriptor,
 ) -> RenderPipeline {
     verify_registered_variant("render", descriptor.label.as_deref());
+    record_offline_variant("render", descriptor.label.as_deref());
     if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
         && std::env::var_os("DH2_SHADER_PREPARE").is_none()
     {
@@ -63,6 +82,7 @@ pub(crate) fn compute(
     descriptor: &RawComputePipelineDescriptor,
 ) -> ComputePipeline {
     verify_registered_variant("compute", descriptor.label.as_deref());
+    record_offline_variant("compute", descriptor.label.as_deref());
     if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
         && std::env::var_os("DH2_SHADER_PREPARE").is_none()
     {
@@ -79,6 +99,7 @@ pub(crate) fn queue_render(
     descriptor: RenderPipelineDescriptor,
 ) -> CachedRenderPipelineId {
     verify_registered_variant("queue_render", descriptor.label.as_deref());
+    record_offline_variant("queue_render", descriptor.label.as_deref());
     if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
         && std::env::var_os("DH2_SHADER_PREPARE").is_none()
     {
@@ -95,6 +116,7 @@ pub(crate) fn queue_compute(
     descriptor: ComputePipelineDescriptor,
 ) -> CachedComputePipelineId {
     verify_registered_variant("queue_compute", descriptor.label.as_deref());
+    record_offline_variant("queue_compute", descriptor.label.as_deref());
     if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
         && std::env::var_os("DH2_SHADER_PREPARE").is_none()
     {

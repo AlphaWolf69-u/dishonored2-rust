@@ -8,6 +8,13 @@ $root = [IO.Path]::GetFullPath($SourceDirectory)
 $rows = [Collections.Generic.List[string]]::new()
 $rows.Add('# Generated from every renderer pipeline admission site.')
 $rows.Add('# kind|source|line|label')
+$directConstructors = Get-ChildItem -LiteralPath (Join-Path $root 'src\rendering') -Recurse -Filter '*.rs' |
+    Where-Object { $_.FullName -notlike '*bevy_backend\pipeline_preparation.rs' } |
+    Select-String -Pattern 'create_(render|compute)_pipeline|queue_(render|compute)_pipeline'
+if ($directConstructors) {
+    $locations = ($directConstructors | ForEach-Object { "$($_.Path):$($_.LineNumber)" }) -join ', '
+    throw "Direct pipeline construction bypasses the preparation owner: $locations"
+}
 $families = @{
     'src/rendering/bevy_backend/alpha_depth_scene.rs|109' = 'family:alpha_lit;axes=route,colour_format,depth_format'
     'src/rendering/bevy_backend/alpha_depth_scene.rs|170' = 'family:alpha_depth;axes=pass,material_flags,depth_format,render_state'

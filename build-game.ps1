@@ -45,6 +45,7 @@ if (!$InstallOnly) {
             $previousCache = $env:DH2_SHADER_CACHE_DIR
             $previousShippedCache = $env:DH2_SHADER_SHIPPED_CACHE_DIR
             $previousPreparation = $env:DH2_SHADER_PREPARE
+            $previousPreparationManifest = $env:DH2_SHADER_PREPARE_MANIFEST
             $previousOffscreen = $env:DH2_BENCHMARK_OFFSCREEN
             $previousBenchmarkSeconds = $env:DH2_BENCHMARK_SECONDS
             $previousBenchmarkWarmup = $env:DH2_BENCHMARK_WARMUP_SECONDS
@@ -53,6 +54,8 @@ if (!$InstallOnly) {
                 $env:DH2_SHADER_CACHE_DIR = $preparationDirectory
                 $env:DH2_SHADER_SHIPPED_CACHE_DIR = Join-Path $preparationDirectory 'no-shipped-cache'
                 $env:DH2_SHADER_PREPARE = '1'
+                $env:DH2_SHADER_PREPARE_MANIFEST = Join-Path $preparationDirectory 'prepared-variants.txt'
+                if (Test-Path -LiteralPath $env:DH2_SHADER_PREPARE_MANIFEST) { Remove-Item -LiteralPath $env:DH2_SHADER_PREPARE_MANIFEST -Force }
                 $env:DH2_BENCHMARK_OFFSCREEN = '1'
                 $env:DH2_BENCHMARK_SECONDS = '3'
                 $env:DH2_BENCHMARK_WARMUP_SECONDS = '0'
@@ -63,16 +66,20 @@ if (!$InstallOnly) {
                 $env:DH2_SHADER_CACHE_DIR = $previousCache
                 $env:DH2_SHADER_SHIPPED_CACHE_DIR = $previousShippedCache
                 $env:DH2_SHADER_PREPARE = $previousPreparation
+                $env:DH2_SHADER_PREPARE_MANIFEST = $previousPreparationManifest
                 $env:DH2_BENCHMARK_OFFSCREEN = $previousOffscreen
                 $env:DH2_BENCHMARK_SECONDS = $previousBenchmarkSeconds
                 $env:DH2_BENCHMARK_WARMUP_SECONDS = $previousBenchmarkWarmup
             }
             $preparedShaders = @(Get-ChildItem -LiteralPath $preparationDirectory -Filter '*.bin' -File -ErrorAction SilentlyContinue)
             if ($preparedShaders.Count -eq 0) { throw 'Shader preparation completed without producing D3D12 shader records' }
+            $preparedManifest = Join-Path $preparationDirectory 'prepared-variants.txt'
+            if (!(Test-Path -LiteralPath $preparedManifest)) { throw 'Shader preparation completed without producing its concrete variant manifest' }
+            $preparedVariants = @(Get-Content -LiteralPath $preparedManifest | Where-Object { $_ -and $_ -notmatch '^\s*#' } | Sort-Object -Unique)
+            if ($preparedVariants.Count -eq 0) { throw 'Shader preparation produced an empty concrete variant manifest' }
             $shippedDirectory = Join-Path $snapshot 'assets\shaders\dx12-cache'
-            $existingShippedShaders = @(Get-ChildItem -LiteralPath $shippedDirectory -Filter '*.bin' -File -ErrorAction SilentlyContinue)
-            Write-Output "Shader inventory: $($existingShippedShaders.Count) shipped records plus $($preparedShaders.Count) records prepared by the offline renderer"
-            foreach ($record in @($existingShippedShaders + $preparedShaders)) {
+            Write-Output "Shader inventory: $($preparedShaders.Count) concrete records prepared offline across $($preparedVariants.Count) variants"
+            foreach ($record in $preparedShaders) {
                 $bytes = [IO.File]::ReadAllBytes($record.FullName)
                 if ($bytes.Length -lt 16) { throw "Invalid shader record: $($record.Name)" }
                 $keyLength = [BitConverter]::ToInt64($bytes, 0)
@@ -80,8 +87,12 @@ if (!$InstallOnly) {
                     throw "Invalid shader record key: $($record.Name)"
                 }
             }
+            if (Test-Path -LiteralPath $shippedDirectory) {
+                Get-ChildItem -LiteralPath $shippedDirectory -Filter '*.bin' -File | Remove-Item -Force
+            }
             New-Item -ItemType Directory -Path $shippedDirectory -Force | Out-Null
             Copy-Item -Path (Join-Path $preparationDirectory '*.bin') -Destination $shippedDirectory -Force
+            Copy-Item -LiteralPath $preparedManifest -Destination (Join-Path $snapshot 'assets\shaders\shader-variant-prepared.txt') -Force
             Get-ChildItem -LiteralPath $shippedDirectory -File | ForEach-Object { $_.IsReadOnly = $true }
         }
     } finally {
