@@ -33,7 +33,7 @@ impl Movie {
         let catalog = super::pause_menu::installed_catalog()?;
         let edit = crate::gameplay::map_info::find(&catalog, map).or_else(|| {
             crate::env_present!("DH2_SHADER_PREPARE")
-                .then(|| crate::gameplay::map_info::find(&catalog, crate::assets::level::DEFAULT_LEVEL))
+                .then(|| crate::gameplay::map_info::find_any(&catalog))
                 .flatten()
         }).ok_or_else(|| format!("no mapinfo for {map}"))?;
         let info = scope(&edit, "m_loadingInfo").ok_or("mapinfo has no loading presentation")?;
