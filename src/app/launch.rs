@@ -1284,11 +1284,35 @@ fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
     if levels.is_empty() {
         levels.push(crate::assets::level::DEFAULT_LEVEL.to_owned());
     }
+    let child = crate::env_present!("DH2_SHADER_PREPARE_CHILD");
+    if !child && std::env::var_os("DH2_SHADER_PREPARE_LEVEL").is_none() {
+        let executable = std::env::current_exe()?;
+        for mode in ["dwao", "hbao"] {
+            for level in &levels {
+                let status = std::process::Command::new(&executable)
+                    .env("DH2_SHADER_PREPARE_CHILD", "1")
+                    .env("DH2_SHADER_PREPARE_LEVEL", level)
+                    .env("DH2_SHADER_PREPARE_MODE", mode)
+                    .status()?;
+                if !status.success() {
+                    return Err(format!(
+                        "shader preparation child failed for {mode}/{level} with {status}"
+                    )
+                    .into());
+                }
+            }
+        }
+        return Ok(());
+    }
+    let modes = std::env::var("DH2_SHADER_PREPARE_MODE")
+        .map(|mode| vec![mode])
+        .unwrap_or_else(|_| vec!["dwao".to_owned(), "hbao".to_owned()]);
     let config_path = std::env::var_os("DH2_HOST_CONFIG_PATH");
     let config_root =
         std::env::temp_dir().join(format!("dh2-shader-preparation-{}", std::process::id()));
     std::fs::create_dir_all(&config_root)?;
-    for (name, hbao) in [("dwao", 0), ("hbao", 1)] {
+    for name in modes {
+        let hbao = i32::from(name == "hbao");
         let config = config_root.join(format!("{name}.cfg"));
         std::fs::write(&config, format!("r_hbao \"{hbao}\"\nr_skipSSAO \"0\"\n"))?;
         env::set_var("DH2_HOST_CONFIG_PATH", &config);
