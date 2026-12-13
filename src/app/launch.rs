@@ -31,9 +31,7 @@ fn finish_shader_preparation(
     mut state: Local<(f32, f32, usize)>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if !crate::env_present!("DH2_SHADER_PREPARE")
-        || !crate::env_present!("DH2_SHADER_LOADING_COMPLETE")
-    {
+    if !crate::env_present!("DH2_SHADER_PREPARE") {
         return;
     }
     state.0 += time.delta_secs();
@@ -52,9 +50,10 @@ fn finish_shader_preparation(
         state.1 = 0.0;
         state.2 = count;
     }
-    // Let post-load water, particle, shadow and material owners admit their
-    // final variants. Exit only after the generated cache has been stable for
-    // ten seconds, with a five-minute safety limit for a broken preparation.
+    // Offline preparation has its own completion condition. It must not depend
+    // on the normal client's loading transition because that transition can
+    // wait on resources which are intentionally absent from the empty
+    // preparation cache. The cache must be quiet before the job exits.
     if state.1 >= 10.0 {
         info!("offline shader preparation complete");
         exit.write(AppExit::Success);
