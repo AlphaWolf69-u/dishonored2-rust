@@ -69,6 +69,12 @@ fn handle_render_error(
     _main_world: &mut World,
     _render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
+    if crate::env_present!("DH2_SHADER_PREPARE")
+        && matches!(&error.ty, bevy::render::error_handler::ErrorType::DeviceLost)
+    {
+        error!("Offline shader preparation stopped after device loss");
+        std::process::exit(2);
+    }
     error!(
         "Renderer error contained without terminating the client: {:?}",
         error.ty
