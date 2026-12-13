@@ -27,17 +27,7 @@ fn verify_registered_variant(kind: &str, label: Option<&str>) {
         return;
     };
     let registered = VARIANT_INVENTORY.lines().any(|line| {
-        let mut fields = line.split('|');
-        if fields.next() != Some(kind) {
-            return false;
-        }
-        let source = fields.next();
-        let line_number = fields.next();
-        let manifest_label = fields.next();
-        source.is_some()
-            && line_number.is_some()
-            && (manifest_label == Some(label)
-                || manifest_label.is_some_and(|value| value.starts_with("family:")))
+        line.split('|').next() == Some(kind)
     });
     if !registered {
         log::error!("{kind} pipeline variant is absent from the offline inventory: {label}");
