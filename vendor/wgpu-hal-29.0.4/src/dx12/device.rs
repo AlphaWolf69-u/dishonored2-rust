@@ -441,20 +441,18 @@ impl super::Device {
         let compiled_shader = if let Some(bytes) = cached {
             super::CompiledShader::Precompiled(bytes)
         } else {
-            // The loading gate closes this admission boundary before
-            // gameplay. A miss after that point is a
-            // coverage defect and must be reported instead of compiling on a
-            // render or async-compute thread.
-            if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
-                && std::env::var_os("DH2_SHADER_PREPARE").is_none()
-            {
+            // The shipped cache is the only runtime source of D3D12 shader
+            // bytecode. Compilation is permitted solely for the offline
+            // preparation executable. A game miss is a coverage defect and
+            // must never start DXC or FXC on any loading or gameplay thread.
+            if std::env::var_os("DH2_SHADER_PREPARE").is_none() {
                 log::error!(
-                    "shader cache miss after loading completed: stage={full_stage} entry={}",
+                    "shader cache miss in release client: stage={full_stage} entry={}",
                     key.entry_point
                 );
                 return Err(crate::PipelineError::Linkage(
                     stage_bit,
-                    "shader cache miss after loading completed".into(),
+                    "shader is absent from shipped cache".into(),
                 ));
             }
             if std::env::var_os("DH2_SHADER_PREPARE").is_some()
