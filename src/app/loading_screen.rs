@@ -1354,11 +1354,12 @@ fn acknowledge_initial_image_batch(
 }
 
 fn gpu_ready(
+    time: Res<Time>,
     published: Res<ScenePublished>,
     state: Res<GpuReadiness>,
     pipelines: Res<bevy::render::render_resource::PipelineCache>,
     mailbox: Res<super::PreparedImageMailbox>,
-    mut last: Local<Option<(usize, usize)>>,
+    mut last: Local<Option<((usize, usize), f32)>>,
     mut commands: Commands,
     requested: Res<SceneImageRequests>,
     images: Res<bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>,
@@ -1396,16 +1397,34 @@ fn gpu_ready(
         pipelines.waiting_pipelines().count(),
         mailbox.0.lock().unwrap().pending.len(),
     );
-    if *last != Some(counts) {
+    let changed = last
+        .as_ref()
+        .is_none_or(|(previous, _)| *previous != counts);
+    if changed {
         if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
             eprintln!(
                 "LOAD GPU waiting: {} pipelines, {} image uploads",
                 counts.0, counts.1
             );
         }
-        *last = Some(counts);
+        *last = Some((counts, 0.0));
     }
     if counts != (0, 0) {
+        return;
+    }
+    let Some((_, stable)) = last.as_mut() else {
+        return;
+    };
+    *stable += time.delta_secs();
+    // The first zero-waiting-pipeline observation is not the end of shader
+    // preparation. Immediate owners such as water, shadows, particles and
+    // material passes can only publish their final mesh/layout variants after
+    // the loading scene has advanced one or more render frames. Keep the
+    // loading screen active until the complete GPU inventory has been quiet
+    // for a fixed settling window. This lets those owners compile into the
+    // shipped cache while the player is still behind the loading barrier.
+    const SHADER_SETTLE_SECONDS: f32 = 10.0;
+    if *stable < SHADER_SETTLE_SECONDS {
         return;
     }
     if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
