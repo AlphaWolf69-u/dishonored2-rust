@@ -13,6 +13,10 @@ $pendingExecutable = Join-Path $releaseDirectory 'dishonored2-rust.next.exe'
 
 if (!$InstallOnly) {
     $sourceRoot = (Resolve-Path -LiteralPath $SourceDirectory).Path
+    $inventoryScript = Join-Path $sourceRoot 'tools\generate-shader-variant-manifest.ps1'
+    if (!(Test-Path -LiteralPath $inventoryScript)) { throw "Missing shader variant inventory generator: $inventoryScript" }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $inventoryScript -SourceDirectory $sourceRoot
+    if ($LASTEXITCODE -ne 0) { throw "Shader variant inventory generation failed with exit code $LASTEXITCODE" }
     $snapshot = Join-Path ([IO.Path]::GetTempPath()) ('dh2-release-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $snapshot | Out-Null
     foreach ($item in @('Cargo.toml', 'Cargo.lock', 'src', 'assets')) {
