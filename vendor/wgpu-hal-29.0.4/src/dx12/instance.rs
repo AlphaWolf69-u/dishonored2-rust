@@ -7,7 +7,7 @@ use super::SurfaceTarget;
 use crate::{
     auxil,
     dx12::{
-        device_creation::DeviceFactory, shader_compilation::CompilerContainer, D3D12Lib, DCompLib,
+        device_creation::DeviceFactory, D3D12Lib, DCompLib,
     },
 };
 
@@ -48,66 +48,6 @@ impl crate::Instance for super::Instance {
             }
         }
 
-        // Initialize the shader compiler
-        let compiler_container = match desc.backend_options.dx12.shader_compiler.clone() {
-            wgt::Dx12Compiler::DynamicDxc { dxc_path } => {
-                CompilerContainer::new_dynamic_dxc(dxc_path.into()).map_err(|e| {
-                    crate::InstanceError::with_source(String::from("Failed to load dynamic DXC"), e)
-                })?
-            }
-            wgt::Dx12Compiler::StaticDxc => CompilerContainer::new_static_dxc().map_err(|e| {
-                crate::InstanceError::with_source(String::from("Failed to load static DXC"), e)
-            })?,
-            wgt::Dx12Compiler::Fxc => CompilerContainer::new_fxc().map_err(|e| {
-                crate::InstanceError::with_source(String::from("Failed to load FXC"), e)
-            })?,
-            wgt::Dx12Compiler::Auto => {
-                if cfg!(feature = "static-dxc") {
-                    // Prefer static DXC if its compiled in
-                    CompilerContainer::new_static_dxc().map_err(|e| {
-                        crate::InstanceError::with_source(
-                            String::from("Failed to load static DXC"),
-                            e,
-                        )
-                    })?
-                } else {
-                    // Try to load dynamic DXC
-                    let dynamic = CompilerContainer::new_dynamic_dxc("dxcompiler.dll".into());
-                    match dynamic {
-                        Ok(v) => v,
-                        Err(super::shader_compilation::GetContainerError::FailedToLoad(..)) => {
-                            // If it can't be found load FXC
-                            CompilerContainer::new_fxc().map_err(|e| {
-                                crate::InstanceError::with_source(
-                                    String::from("Failed to load FXC"),
-                                    e,
-                                )
-                            })?
-                        }
-                        Err(e) => {
-                            // If another error occurs when loading static DXC return that error
-                            return Err(crate::InstanceError::with_source(
-                                String::from("Failed to load dynamic DXC"),
-                                e,
-                            ));
-                        }
-                    }
-                }
-            }
-        };
-
-        match compiler_container {
-            CompilerContainer::DynamicDxc(..) => {
-                log::debug!("Using dynamic DXC for shader compilation")
-            }
-            CompilerContainer::StaticDxc(..) => {
-                log::debug!("Using static DXC for shader compilation")
-            }
-            CompilerContainer::Fxc(..) => {
-                log::debug!("Using FXC for shader compilation")
-            }
-        }
-
         Ok(Self {
             // The call to create_factory will only succeed if we get a factory4, so this is safe.
             factory,
@@ -120,7 +60,6 @@ impl crate::Instance for super::Instance {
             supports_allow_tearing,
             flags: desc.flags,
             memory_budget_thresholds: desc.memory_budget_thresholds,
-            compiler_container: Arc::new(compiler_container),
             options: desc.backend_options.dx12.clone(),
             telemetry: desc.telemetry,
         })
@@ -178,7 +117,6 @@ impl crate::Instance for super::Instance {
                     &self.dcomp_lib,
                     self.flags,
                     self.memory_budget_thresholds,
-                    self.compiler_container.clone(),
                     self.options.clone(),
                     self.telemetry,
                 )

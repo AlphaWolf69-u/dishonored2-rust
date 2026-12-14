@@ -4,6 +4,15 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 autobins = false
+build = "shader_build/main.rs"
+
+[build-dependencies]
+naga = { version = "=29.0.4", features = ["wgsl-in", "hlsl-out"], optional = true }
+naga_oil = { version = "=0.22.0", default-features = false, features = ["test_shader"], optional = true }
+blake3 = "1.8.7"
+
+[target.'cfg(windows)'.dependencies]
+wgpu-hal = { version = "=29.0.4", features = ["dx12"], optional = true }
 
 [dependencies]
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
@@ -52,7 +61,7 @@ lewton = { path = "vendor/lewton-0.10.2" }
 ww2ogg = { path = "vendor/ww2ogg-0.1.0" }
 
 [features]
-game = ["dep:bevy", "dep:log"]
+game = ["dep:bevy", "dep:log", "dep:wgpu-hal", "dep:naga", "dep:naga_oil"]
 system_timeline = ["game", "bevy/trace"]
 launcher = ["dep:slint", "dep:git2", "dep:serde_json"]
 # Diagnostic: live heap bytes per allocation tag (platform::allocation_tags).
@@ -61,11 +70,6 @@ debug_allocations = []
 [[bin]]
 name = "dishonored2-rust"
 path = "src/bin/game.rs"
-required-features = ["game"]
-
-[[bin]]
-name = "shader-prepare"
-path = "src/bin/shader_prepare.rs"
 required-features = ["game"]
 
 [[bin]]

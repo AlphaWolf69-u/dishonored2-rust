@@ -2582,12 +2582,15 @@ dependencies = [
  "iced-x86",
  "lewton",
  "log",
+ "naga 29.0.4",
+ "naga_oil",
  "png",
  "rand",
  "serde_json",
  "slint",
  "swf",
  "toml_edit",
+ "wgpu-hal 29.0.4",
  "ww2ogg",
 ]
 
@@ -7640,6 +7643,7 @@ dependencies = [
  "ash",
  "bit-set 0.9.1",
  "bitflags 2.13.2",
+ "blake3",
  "block2 0.6.2",
  "bytemuck",
  "cfg-if",

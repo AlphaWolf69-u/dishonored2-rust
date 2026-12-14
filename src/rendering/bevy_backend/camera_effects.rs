@@ -128,19 +128,7 @@ impl CameraCombinePass {
             .to_vec(),
         );
         let layout = device.create_bind_group_layout(Some("camera combine inputs"), &entries);
-        let source = if hardware {
-            SHADER_SOURCE
-                .replace(
-                    "var camera_depth:texture_2d<f32>;",
-                    "var camera_depth:texture_depth_2d;",
-                )
-                .replace(
-                    "point_clamp_sample(camera_depth,uv).x",
-                    "point_clamp_depth(camera_depth,uv)",
-                )
-        } else {
-            SHADER_SOURCE.to_owned()
-        };
+        let source = super::shader_sources::camera_combine(SHADER_SOURCE, hardware);
         let shader = device.create_and_validate_shader_module(ShaderModuleDescriptor {
             label: Some("camera combine"),
             source: ShaderSource::Wgsl(source.into()),

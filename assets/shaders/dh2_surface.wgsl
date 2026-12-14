@@ -50,19 +50,6 @@ struct SurfaceUniform {
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(101) var<uniform> surface: SurfaceUniform;
 
-// Installed HLSL uses compile-time #if material switches. Keep numeric
-// parameters in the uniform but specialize resource/feature branches.
-const compiled_flags = vec4<u32>(#{DH2_EXTRA_LAYERS}u, #{DH2_HAS_GLOSS}u, #{DH2_GLOSS_ALPHA}u, #{DH2_HAS_METALLIC}u);
-const compiled_misc = vec4<u32>(#{DH2_HAS_BUMP}u, #{DH2_VERTEX_COLOR_MULTIPLY}u, #{DH2_SURFACE_ENABLED}u, #{DH2_ALPHA_FLAGS}u);
-// arkDefaultHelpers: $VtxColorMultiply || $useParticleColorInstancing (the
-// latter outside shadow and plain Z passes, which never sample albedo here).
-const vertex_colour_multiply = compiled_misc.y != 0u || #{DH2_PARTICLE_INSTANCE_KEY}u != 0u;
-const compiled_occlusion = #{DH2_HAS_OCCLUSION}u;
-// Original shadowCommon offset flags and shadowFilteringQuality are shader
-// options. Preserve specialization instead of evaluating their branches for
-// every local light in every fragment.
-const compiled_shadow = vec4<u32>(#{DH2_SHADOW_ROUTE}u, #{DH2_SHADOW_OFFSET_FLAGS}u,
-    #{DH2_SHADOW_FILTER}u, #{DH2_SHADOW_LIGHT_QUALITY}u);
 @group(#{MATERIAL_BIND_GROUP}) @binding(102) var diffuse0: texture_2d<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(103) var diffuse1: texture_2d<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(104) var diffuse2: texture_2d<f32>;
@@ -122,7 +109,7 @@ const compiled_shadow = vec4<u32>(#{DH2_SHADOW_ROUTE}u, #{DH2_SHADOW_OFFSET_FLAG
 fn filling_plane_alpha(alpha:f32,world:vec3<f32>,clip_w:f32)->f32 {
     let p=surface.filling;
     var faded_alpha=alpha;
-    if (#{DH2_FILLING_FLAGS}u & 16u)!=0u {
+    if (surface.filling_flags.x & 16u)!=0u {
         faded_alpha*=filling_view_fade(clip_w,p[10].z,p[10].w);
     }
     let game_position=vec3(world.x,-world.z,world.y);
@@ -171,7 +158,7 @@ fn scaled_uv(uv: vec2<f32>, scale_bias: vec4<f32>) -> vec2<f32> {
 // Uniform material switches select resources; explicit gradients also make
 // derivative availability independent of control-flow analysis.
 fn sample_material_image(image:texture_2d<f32>,uv:vec2<f32>,dx:vec2<f32>,dy:vec2<f32>,anisotropic:bool)->vec4<f32> {
-    if anisotropic && (compiled_misc.w & 2u)==0u {
+    if anisotropic && (surface.misc.w & 2u)==0u {
         return textureSampleGrad(image,surface_anisotropic_sampler,uv,dx,dy);
     }
     return textureSampleGrad(image,surface_sampler,uv,dx,dy);
@@ -217,11 +204,11 @@ fn decal_diffuse(uv0:vec2<f32>,uv1:vec2<f32>,vertex_color:vec4<f32>)->vec4<f32> 
 #else
     var colour=textureSampleGrad(diffuse0,surface_anisotropic_sampler,uv,dpdx(uv),dpdy(uv));
 #endif
-    if (compiled_misc.w&1u)!=0u && colour.a<0.5 {discard;}
+    if (surface.misc.w&1u)!=0u && colour.a<0.5 {discard;}
     let info=surface.mask_settings[0];
     if info.z!=0u {
         var mask=vertex_color[info.y];
-        if (compiled_misc.w&1024u)!=0u && info.x!=1u {
+        if (surface.misc.w&1024u)!=0u && info.x!=1u {
             mask=1.0;
         } else if info.x!=0u {
             let mask_uv=scaled_uv(select(uv0,uv1,surface.uv_sets[0].y!=0u),surface.mask_uv[0]);
@@ -235,7 +222,7 @@ fn decal_diffuse(uv0:vec2<f32>,uv1:vec2<f32>,vertex_color:vec4<f32>)->vec4<f32> 
         if info.w!=0u {mask=1.0-mask;}
         colour*=mix(vec4(1.0),surface.colors[0],mask);
     }
-    if vertex_colour_multiply {colour*=vertex_color;}
+    if (surface.misc.y != 0u || surface.particle_instances.x != 0u) {colour*=vertex_color;}
     return colour;
 }
 
@@ -253,11 +240,11 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
     var gloss: array<f32, 3> = array<f32, 3>(0.0, 0.0, 0.0);
     var metallic: array<f32, 3> = array<f32, 3>(0.0, 0.0, 0.0);
     var bump: array<vec2<f32>, 3> = array<vec2<f32>, 3>(vec2(0.0), vec2(0.0), vec2(0.0));
-    let is_decal = (compiled_misc.w & 2u) != 0u;
-    let is_vegetation = compiled_misc.z == 2u;
+    let is_decal = (surface.misc.w & 2u) != 0u;
+    let is_vegetation = surface.misc.z == 2u;
     // arkDecal uses LQ_FetchMasks/normal and Decal_FetchDiffuseAlbedo,
     // not arkDefault's additional albedo/normal layers.
-    let last_layer = select(compiled_flags.x, 0u, is_decal);
+    let last_layer = select(surface.flags.x, 0u, is_decal);
     for (var i = 0u; i <= last_layer; i += 1u) {
         let info = surface.mask_settings[i];
         let uv = select(uv0, uv1, surface.uv_sets[i].x != 0u);
@@ -294,26 +281,26 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
         else { diffuse[i] = sample_role(i, u, ux, uy); }
         // Native forward clipping happens at diffuse0, before normal/gloss
         // fetches and additional-layer composition.
-        if compiled_misc.z!=6u && i == 0u && (compiled_misc.w & 1u) != 0u && (is_decal || is_vegetation || compiled_flags.z == 0u) {
+        if surface.misc.z!=6u && i == 0u && (surface.misc.w & 1u) != 0u && (is_decal || is_vegetation || surface.flags.z == 0u) {
             let cutoff = select(surface.alpha.x, 0.5, is_decal || is_vegetation);
             if diffuse[0].a < cutoff { discard; }
         }
-        if compiled_flags.y != 0u {
+        if surface.flags.y != 0u {
             if i != 0u && reuse.z != 0u { gloss[i] = gloss[reuse.z - 1u]; }
             else { gloss[i] = sample_role(6u + i, u, ux, uy).r; }
         }
-        if compiled_flags.w != 0u {
+        if surface.flags.w != 0u {
             if i != 0u && reuse.w != 0u { metallic[i] = metallic[reuse.w - 1u]; }
             else { metallic[i] = sample_role(9u + i, u, ux, uy).r; }
         }
-        if compiled_misc.x != 0u {
+        if surface.misc.x != 0u {
             if i != 0u && reuse.y != 0u { bump[i] = bump[reuse.y - 1u]; }
             else { bump[i] = sample_role(3u + i, u, ux, uy).rg; }
         }
     }
     var specular=vec3(1.0);
     var specular_layers:array<vec3<f32>,3>;
-    if #{DH2_HAS_SPECULAR}u != 0u {
+    if surface.specular_reuse.w != 0u {
         for(var i=0u;i<=last_layer;i++) {
             let reuse=surface.specular_reuse[i];
             if i!=0u && reuse!=0u {specular_layers[i]=specular_layers[reuse-1u];}
@@ -345,12 +332,12 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
         // Layer1 bump reuse likewise skips interpolation of identical input.
         if i != 1u || surface.reuse[i].y == 0u { out.normal_xy = mix(out.normal_xy, bump[i], masks[i]); }
     }
-    if !is_decal && !is_vegetation && vertex_colour_multiply { out.albedo *= vertex_color; }
+    if !is_decal && !is_vegetation && (surface.misc.y != 0u || surface.particle_instances.x != 0u) { out.albedo *= vertex_color; }
     let base_uv=select(uv0,uv1,surface.uv_sets[0].x!=0u);
     let base_dx=select(dx0,dx1,surface.uv_sets[0].x!=0u)*surface.uv[0].xy;
     let base_dy=select(dy0,dy1,surface.uv_sets[0].x!=0u)*surface.uv[0].xy;
     let base_scaled=scaled_uv(base_uv,surface.uv[0]);
-    if !is_decal && compiled_misc.x!=0u && surface.detail.z!=0.0 {
+    if !is_decal && surface.misc.x!=0u && surface.detail.z!=0.0 {
         out.normal_xy+=sample_material_image(detail_bump,base_scaled*surface.detail.x,
             base_dx*surface.detail.x,base_dy*surface.detail.x,true).xy*surface.detail.y;
     }
@@ -386,26 +373,26 @@ fn evaluate_surface(uv0: vec2<f32>, uv1: vec2<f32>, vertex_color: vec4<f32>,mode
         out.emissive=surface.emissive_color.w*e;
     }
     if !is_decal && !is_vegetation { out.albedo = max(out.albedo, vec4<f32>(0.00001)); }
-    out.gloss_sample = select(-1.0, g, compiled_flags.y != 0u && compiled_flags.z == 0u);
-    if compiled_flags.z != 0u {
+    out.gloss_sample = select(-1.0, g, surface.flags.y != 0u && surface.flags.z == 0u);
+    if surface.flags.z != 0u {
         g = mix(surface.ranges.x, surface.ranges.y, out.albedo.a);
         out.albedo.a = 1.0;
-    } else if compiled_flags.y != 0u {
+    } else if surface.flags.y != 0u {
         g = mix(surface.ranges.x, surface.ranges.y, g);
     } else { g = surface.ranges.y; }
     out.occlusion = 1.0;
-    if !is_decal && compiled_occlusion != 0u {
+    if !is_decal && surface.alpha.y != 0.0 {
         let uv = select(uv0, uv1, surface.uv_sets[0].x != 0u);
         let dx = select(dx0, dx1, surface.uv_sets[0].x != 0u) * surface.uv[0].xy;
         let dy = select(dy0, dy1, surface.uv_sets[0].x != 0u) * surface.uv[0].xy;
         out.occlusion = textureSampleGrad(occlusion_texture, occlusion_sampler, scaled_uv(uv, surface.uv[0]), dx, dy).r;
     }
-    if compiled_misc.z==6u {out.albedo=filling_colour(uv0,uv1,vertex_color,model_tag);}
+    if surface.misc.z==6u {out.albedo=filling_colour(uv0,uv1,vertex_color,model_tag);}
     out.roughness = 1.0 - g;
-    if compiled_flags.w != 0u { out.metallic = mix(surface.ranges.z, surface.ranges.w, m); }
+    if surface.flags.w != 0u { out.metallic = mix(surface.ranges.z, surface.ranges.w, m); }
     else { out.metallic = surface.ranges.w; }
     let lighting=material_lighting_values(out.albedo.rgb,out.roughness,out.metallic,specular,
-        #{DH2_HAS_SPECULAR}u==0u,surface.specular_dielectric.rgb,surface.diffuse_metal.rgb);
+        surface.specular_reuse.w==0u,surface.specular_dielectric.rgb,surface.diffuse_metal.rgb);
     out.specular_sample=specular;
     out.diffuse_response=evaluate_mapped_diffuse_response(lighting,out.roughness);
     out.specular_reflectance=lighting.reflectance;

@@ -145,11 +145,6 @@ struct AmbientTargets {
     blur_state: [u32; 9],
     producer: super::ambient_occlusion::AmbientOcclusionPass,
     filter: super::screen_visibility::ScreenVisibilityFilter,
-    /// Keep the supported HBAO producer alive during loading even when the
-    /// selected quality mode uses DWAO.
-    _hbao_variant: Option<super::ambient_occlusion::HbaoPass>,
-    /// Keep the HBAO source-input screen filter alive during loading.
-    _hbao_filter_variant: Option<super::screen_visibility::ScreenVisibilityFilter>,
 }
 struct ScreenTargets {
     extent: [u32; 2],
@@ -440,28 +435,6 @@ fn render_screen_shadow(
                 view.blur_state,
                 hbao_depth_source.map(|image| &image.texture_view),
             )?;
-            let (hbao_variant, hbao_filter_variant) =
-                if crate::env_present!("DH2_SHADER_PREPARE") {
-                    let hbao_variant = Some(
-                        super::ambient_occlusion::HbaoPass::new(&device, view.extent)?,
-                    );
-                    let hbao_filter_variant = Some(
-                        super::screen_visibility::ScreenVisibilityFilter::new(
-                            &device,
-                            unhacked,
-                            &output.texture_view,
-                            view.extent,
-                            view.blur_state,
-                            Some(&unhacked.create_view(&TextureViewDescriptor {
-                                aspect: TextureAspect::DepthOnly,
-                                ..default()
-                            })),
-                        )?,
-                    );
-                    (hbao_variant, hbao_filter_variant)
-                } else {
-                    (None, None)
-                };
             gpu.ambient = Some(AmbientTargets {
                 hbao_depth_source_id,
                 depth_id: unhacked.id(),
@@ -470,8 +443,6 @@ fn render_screen_shadow(
                 blur_state: view.blur_state,
                 producer,
                 filter,
-                _hbao_variant: hbao_variant,
-                _hbao_filter_variant: hbao_filter_variant,
             });
         }
         let cached = gpu.ambient.as_mut().unwrap();

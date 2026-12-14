@@ -9,7 +9,7 @@
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
 }
 #import dh2_indirect::{PackedIrradiance,unpack_diffuse,probe_diffuse}
-#import dh2_surface::{evaluate_surface, unpack_bc5_normal_map, surface, compiled_misc, compiled_shadow}
+#import dh2_surface::{evaluate_surface, unpack_bc5_normal_map, surface}
 #import dh2_parallel_receiver::{parallel_directional_index, parallel_depth_visibility, ambient_occlusion}
 #import dh2_material_fog::material_fog_pixel
 #ifdef DH2_DECAL_INSTANCES
@@ -61,7 +61,7 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
     var diffuse_response=pbr_input.material.base_color.rgb;
     var indirect=vec3<f32>(0.0);
     var emissive=vec3<f32>(0.0);
-    if compiled_misc.z != 0u {
+    if surface.misc.z != 0u {
         var uv = vec2<f32>(0.0);
 #ifdef VERTEX_UVS_A
         uv = vertex_output.uv;
@@ -92,7 +92,7 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
 #ifdef DH2_DECAL_INSTANCES
         pbr_input.material.base_color=decal_effect_colour(projection,uv,authored.albedo)*geometry_alpha;
         let projected_lighting=material_lighting_values(pbr_input.material.base_color.rgb,authored.roughness,authored.metallic,
-            authored.specular_sample,#{DH2_HAS_SPECULAR}u==0u,surface.specular_dielectric.rgb,surface.diffuse_metal.rgb);
+            authored.specular_sample,surface.specular_reuse.w==0u,surface.specular_dielectric.rgb,surface.diffuse_metal.rgb);
         direct_diffuse=projected_lighting.diffuse; direct_ior=projected_lighting.ior; fresnel_strength=projected_lighting.fresnel_strength;
 #endif
         emissive=authored.emissive;
@@ -103,12 +103,12 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
         pbr_input.material.perceptual_roughness = authored.roughness;
         pbr_input.material.metallic = authored.metallic;
         pbr_input.diffuse_occlusion = vec3<f32>(ambient_occlusion(
-            vertex_output.position.xy, authored.occlusion, (compiled_misc.w & 64u) != 0u));
-        let face_factor = select(1.0, -1.0, !is_front && (compiled_misc.w & 4u) != 0u);
+            vertex_output.position.xy, authored.occlusion, (surface.misc.w & 64u) != 0u));
+        let face_factor = select(1.0, -1.0, !is_front && (surface.misc.w & 4u) != 0u);
         pbr_input.world_normal = face_factor * vertex_output.world_normal;
         pbr_input.N = normalize(pbr_input.world_normal);
 #ifdef VERTEX_TANGENTS
-        if compiled_misc.x != 0u {
+        if surface.misc.x != 0u {
             let normal = unpack_bc5_normal_map(authored.normal_xy);
             let n = vertex_output.world_normal;
 #ifdef DH2_DECAL_INSTANCES
@@ -150,8 +150,8 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
         let n=vertex_output.world_normal;
         let t=normalize(cross(projection.projection.world_to_decal[1].xyz,n));
         let b=cross(t,n);
-        let packed=pack_vertex_irradiance(sh,t,b,n,(compiled_misc.w&4u)!=0u);
-        indirect=unpack_diffuse(packed,pbr_input.N,t,b,n,pbr_input.diffuse_occlusion.x,(compiled_misc.w&4u)!=0u)*diffuse_response;
+        let packed=pack_vertex_irradiance(sh,t,b,n,(surface.misc.w&4u)!=0u);
+        indirect=unpack_diffuse(packed,pbr_input.N,t,b,n,pbr_input.diffuse_occlusion.x,(surface.misc.w&4u)!=0u)*diffuse_response;
 #endif
 #else
         let probe_index = mesh[vertex_output.instance_index].tag;
@@ -166,7 +166,7 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
         let probe_irradiance = unpack_diffuse(PackedIrradiance(vertex_output.probe_luminance,
             vertex_output.probe_chroma_a, vertex_output.probe_chroma_b),
             pbr_input.N, vertex_output.world_tangent.xyz, bitangent,
-            vertex_output.world_normal, pbr_input.diffuse_occlusion.x, (compiled_misc.w & 4u) != 0u);
+            vertex_output.world_normal, pbr_input.diffuse_occlusion.x, (surface.misc.w & 4u) != 0u);
         indirect = probe_irradiance * diffuse_response;
 #else
         indirect = probe_diffuse(pbr_input.N, probe_index)
@@ -180,14 +180,14 @@ fn fragment(input: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragm
         // arkDecal's standard pass calls the same shadowed IntegrateLighting
         // as arkDefault. Its alpha/depth bias does not disable receiving.
         let visibility = parallel_depth_visibility(pbr_input.world_position.xyz,
-            vertex_output.world_normal, vertex_output.position.xy, compiled_shadow);
+            vertex_output.world_normal, vertex_output.position.xy, surface.shadow);
         out.color = apply_pbr_lighting_with_shadows(pbr_input,
-            parallel_directional_index(), visibility, visibility, compiled_shadow, indirect);
+            parallel_directional_index(), visibility, visibility, surface.shadow, indirect);
     } else { out.color = pbr_input.material.base_color; }
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         out.color=vec4(out.color.rgb+emissive*139.26*view.exposure,out.color.a);
     }
-    if (compiled_misc.w&8u)!=0u {
+    if (surface.misc.w&8u)!=0u {
 #ifdef DH2_DECAL_INSTANCES
         let fog_tag=projection.receiver.indices.x;
 #else

@@ -1,7 +1,7 @@
 #import bevy_pbr::mesh_bindings::mesh
 #import bevy_pbr::forward_io::VertexOutput
 #import dh2_alpha_clip::clip_surface
-#import dh2_surface::{surface,compiled_misc,evaluate_surface,unpack_bc5_normal_map}
+#import dh2_surface::{surface,evaluate_surface,unpack_bc5_normal_map}
 #import bevy_pbr::mesh_view_bindings::view
 // acos lowering read from installed PC pixel stage 8905; exact constant words.
 fn glass_acos(value:f32)->f32 {
@@ -12,10 +12,10 @@ fn glass_acos(value:f32)->f32 {
     return select(p,bitcast<f32>(0x40490fdbu)-p,x<0.0);
 }
 fn glass_distortion(v:VertexOutput,is_front:bool)->f32 {
-    let face_factor=select(1.0,-1.0,!is_front && (compiled_misc.w&4u)!=0u);
+    let face_factor=select(1.0,-1.0,!is_front && (surface.misc.w&4u)!=0u);
     var normal=normalize(v.world_normal);
 #ifdef VERTEX_TANGENTS
-    if compiled_misc.x!=0u {
+    if surface.misc.x!=0u {
         var uv0=vec2(0.0);var uv1=vec2(0.0);
 #ifdef VERTEX_UVS_A
         uv0=v.uv;
@@ -46,7 +46,7 @@ fn glass_distortion(v:VertexOutput,is_front:bool)->f32 {
     let view_ray=(view.view_from_world*vec4(ray,0.0)).xyz;
     let angle=glass_acos(-view_ray.z);
     var strength=surface.glass.y*(0.5+0.5*(1.0-v.position.z));
-    if compiled_misc.x!=0u {
+    if surface.misc.x!=0u {
         let mask=clamp(surface.glass.z/dot(normal,normalize(v.world_normal)),0.0,1.0);
         strength*=mask*mask*(3.0-2.0*mask);
     }

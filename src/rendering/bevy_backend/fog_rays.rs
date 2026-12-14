@@ -12,15 +12,18 @@ pub struct FogRayUniform {
     pub center: Vec4,
     pub controls: Vec4,
     pub extent: Vec4,
+    pub depth_scale: Vec2,
 }
 impl FogRayUniform {
     pub fn new(
         settings: crate::rendering::fog::rays::RaySettings,
         projection: crate::rendering::fog::rays::RayProjection,
         extent: UVec2,
+        depth_scale: Vec2,
     ) -> Self {
         Self {
             center: projection.transform2,
+            depth_scale,
             controls: Vec4::new(settings.density, settings.decay, settings.weight, 0.),
             extent: Vec4::new(
                 extent.x as f32,
@@ -43,20 +46,18 @@ impl FogRayPipelines {
         scattering_state: crate::render_state::RenderState,
         depth_format: TextureFormat,
     ) -> Result<Self, String> {
-        Self::create(device, scattering_state, Some(depth_format), [1., 1.])
+        Self::create(device, scattering_state, Some(depth_format))
     }
     pub fn with_sampled_stencil(
         device: &RenderDevice,
         state: crate::render_state::RenderState,
-        depth_scale: [f32; 2],
     ) -> Result<Self, String> {
-        Self::create(device, state, None, depth_scale)
+        Self::create(device, state, None)
     }
     fn create(
         device: &RenderDevice,
         scattering_state: crate::render_state::RenderState,
         depth_format: Option<TextureFormat>,
-        depth_scale: [f32; 2],
     ) -> Result<Self, String> {
         let source = format!(
             "{}\n{}\n{}\n{}",
@@ -131,8 +132,6 @@ impl FogRayPipelines {
         let make = |visibility: bool, turbulence: bool| {
             let constants = [
                 ("RAY_TURBULENCE", f64::from(u32::from(turbulence))),
-                ("RAY_DEPTH_SCALE_X", f64::from(depth_scale[0])),
-                ("RAY_DEPTH_SCALE_Y", f64::from(depth_scale[1])),
             ];
             crate::rendering::bevy_backend::pipeline_preparation::render(
                 device,

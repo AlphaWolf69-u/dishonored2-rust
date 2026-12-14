@@ -277,27 +277,22 @@ pub(super) fn specialize_surface(
     descriptor: &mut RenderPipelineDescriptor,
     key: surface_gpu::SurfaceKey,
 ) {
-    if key.0[6] == 14 {
+    if key.program == 14 {
         //The already-batched draw moves to the post-tone world-movie list.
         if let Some(fragment) = descriptor.fragment.as_mut() {
             fragment.shader_defs.push("DH2_IGGY3D".into());
         }
     }
-    if key.0[7]&24==24 && !descriptor.vertex.shader_defs.iter().any(
+    if key.vertex_fog && !descriptor.vertex.shader_defs.iter().any(
         |value| matches!(value,bevy::shader::ShaderDefVal::Bool(name,true) if name=="PREPASS_PIPELINE")
     ) {
         descriptor.vertex.shader_defs.push("DH2_FOG_VERTEX".into());
-        if !descriptor.vertex.shader_defs.iter().any(
-            |value| matches!(value,bevy::shader::ShaderDefVal::UInt(name,_) if name=="DH2_ALPHA_FLAGS")
-        ) {
-            descriptor.vertex.shader_defs.push(bevy::shader::ShaderDefVal::UInt("DH2_ALPHA_FLAGS".into(),key.0[7]));
-        }
         if let Some(fragment)=descriptor.fragment.as_mut() {fragment.shader_defs.push("DH2_FOG_VERTEX".into());}
     }
     // Bevy omits opaque depth-only fragments unless its alpha-mask flag is
     // set. These original programs discard procedurally even with ONE/ZERO
     // blending: liquid clips its fill level; sky never contributes Z.
-    if matches!(key.0[6], 6 | 7 | 8)
+    if matches!(key.program, 6 | 7 | 8)
         && descriptor.fragment.is_none()
         && descriptor.vertex.shader_defs.iter().any(
             |v| matches!(v,bevy::shader::ShaderDefVal::Bool(name,true) if name=="PREPASS_PIPELINE"),
@@ -310,17 +305,7 @@ pub(super) fn specialize_surface(
             ..default()
         });
     }
-    descriptor
-        .vertex
-        .shader_defs
-        .push(bevy::shader::ShaderDefVal::UInt(
-            "DH2_PROJECT_FAR".into(),
-            key.0[15],
-        ));
-    // An absent project option must leave upstream materials compilable.
-    // The composer evaluates nested numeric #if expressions even inside a
-    // disabled #ifdef, so the mesh program uses a separate presence flag.
-    if key.0[15] == 1 {
+    if key.far_depth {
         descriptor
             .vertex
             .shader_defs
@@ -331,7 +316,7 @@ pub(super) fn specialize_surface(
     }
     // Particle renderer surfaces (1402bace0): presence flag for the
     // instancing paths, the renderer's instance group and the draw immediates.
-    if key.0[16] == 1 {
+    if key.particle_instances {
         descriptor
             .vertex
             .shader_defs
@@ -355,17 +340,13 @@ pub(super) fn specialize_surface(
             .push(crate::rendering::bevy_backend::particle_meshes::instance_layout());
         descriptor.immediate_size = crate::rendering::bevy_backend::particle_meshes::IMMEDIATE_SIZE;
     }
-    if matches!(key.0[6], 7 | 8) {
+    if matches!(key.program, 7 | 8) {
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             depth.depth_write_enabled = Some(false);
         }
     }
     if let Some(fragment) = descriptor.fragment.as_mut() {
-        for (name, value) in surface_gpu::SurfaceKey::NAMES.into_iter().zip(key.0) {
-            fragment
-                .shader_defs
-                .push(bevy::shader::ShaderDefVal::UInt(name.into(), value));
-        }
+        fragment.shader_defs.push("DH2_SURFACE_ENABLED".into());
     }
 }
 
@@ -374,14 +355,14 @@ pub(super) fn specialize_surface(
 /// main colour pass carries both targets plus the host's sssSurface target.
 /// Only skin programs unmask them; other opaque programs leave them as is.
 fn specialize_skin(descriptor: &mut RenderPipelineDescriptor, key: surface_gpu::SurfaceKey) {
-    if key.0[6] == 12 {
+    if key.program == 12 {
         // arkHair: BRDF_hair in the light loop and its program textures.
         if let Some(fragment) = descriptor.fragment.as_mut() {
             fragment.shader_defs.push("DH2_HAIR".into());
         }
         return;
     }
-    if key.0[6] == 13 {
+    if key.program == 13 {
         // arkEyeball: BRDF_eye in the light loop; the VS exports the eye
         // joint's axis (@eye_EyeDir).
         descriptor.vertex.shader_defs.push("DH2_EYE".into());
@@ -390,7 +371,7 @@ fn specialize_skin(descriptor: &mut RenderPipelineDescriptor, key: surface_gpu::
         }
         return;
     }
-    if key.0[6] != 11 {
+    if key.program != 11 {
         return;
     }
     let Some(fragment) = descriptor.fragment.as_mut() else {
@@ -455,7 +436,7 @@ pub(super) fn specialize_vertex_lighting(
     layout: &MeshVertexBufferLayoutRef,
     key: surface_gpu::SurfaceKey,
 ) {
-    let lighting = matches!(key.0[6], 1 | 2 | 6 | 11)
+    let lighting = matches!(key.program, 1 | 2 | 6 | 11)
         && layout.0.contains(Mesh::ATTRIBUTE_NORMAL)
         && layout.0.contains(Mesh::ATTRIBUTE_TANGENT)
         && descriptor.fragment.as_ref().is_some_and(|fragment| {
@@ -468,12 +449,6 @@ pub(super) fn specialize_vertex_lighting(
             .push("DH2_VERTEX_PROBE".into());
         if let Some(fragment) = descriptor.fragment.as_mut() {
             fragment.shader_defs.push("DH2_VERTEX_PROBE".into());
-        }
-        for (name, value) in surface_gpu::SurfaceKey::NAMES.into_iter().zip(key.0) {
-            descriptor
-                .vertex
-                .shader_defs
-                .push(bevy::shader::ShaderDefVal::UInt(name.into(), value));
         }
     }
 }
@@ -490,7 +465,7 @@ pub(super) fn depth_prepass_material_keys() -> bevy::pbr::DepthPrepassMaterialKe
     // arkHair keeps its zPrePass slot (finalize_material_programs clears
     // nothing for hairType) and draws in the opaque depth prepass at
     // r_hairAlphaTestOpaque (original menu capture events 691-763).
-    keys.register_blended_prepass::<super::ProbeMaterial>(|key| key.extension.surface.0[6] == 12);
+    keys.register_blended_prepass::<super::ProbeMaterial>(|key| key.extension.surface.program == 12);
     keys
 }
 
@@ -551,7 +526,7 @@ impl MaterialExtension for ProbeExtension {
         crate::rendering::bevy_backend::vegetation_wind::specialize(
             descriptor,
             layout,
-            key.bind_group_data.surface.0[6],
+            key.bind_group_data.surface.program,
         )
     }
 

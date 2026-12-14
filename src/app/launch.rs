@@ -26,54 +26,11 @@ where
     move |world| callback(world).map_err(Into::into)
 }
 
-fn finish_shader_preparation(
-    time: Res<Time>,
-    mut state: Local<(f32, f32, usize)>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    if !crate::env_present!("DH2_SHADER_PREPARE") {
-        return;
-    }
-    state.0 += time.delta_secs();
-    let count = std::env::var_os("DH2_SHADER_CACHE_DIR")
-        .and_then(|path| std::fs::read_dir(path).ok())
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "bin"))
-                .count()
-        })
-        .unwrap_or(0);
-    if count == state.2 {
-        state.1 += time.delta_secs();
-    } else {
-        state.1 = 0.0;
-        state.2 = count;
-    }
-    // Offline preparation has its own completion condition. It must not depend
-    // on the normal client's loading transition because that transition can
-    // wait on resources which are intentionally absent from the empty
-    // preparation cache. The cache must be quiet before the job exits.
-    if state.1 >= 10.0 {
-        info!("offline shader preparation complete");
-        exit.write(AppExit::Success);
-    } else if state.0 >= 300.0 {
-        error!("offline shader preparation did not reach a stable cache");
-        exit.write(AppExit::Error(std::num::NonZeroU8::new(1).unwrap()));
-    }
-}
-
 fn handle_render_error(
     error: &bevy::render::error_handler::RenderError,
     _main_world: &mut World,
     _render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
-    if crate::env_present!("DH2_SHADER_PREPARE")
-        && matches!(&error.ty, bevy::render::error_handler::ErrorType::DeviceLost)
-    {
-        error!("Offline shader preparation stopped after device loss");
-        std::process::exit(2);
-    }
     error!(
         "Renderer error contained without terminating the client: {:?}",
         error.ty
@@ -197,31 +154,13 @@ pub(super) fn build(
         level.world, level.entities, level.tome, level.physics
     );
     let mut app = App::new();
-    // bevy_backend: the original ships compiled shaders. The cache remains a
-    // loading-phase input. The backend rejects a cache miss after loading is
-    // complete instead of compiling on a gameplay thread.
-    // SAFETY: set before the renderer and its threads start.
-    unsafe {
-        env::remove_var("DH2_SHADER_LOADING_COMPLETE");
-    }
-    if env::var_os("DH2_SHADER_CACHE_DIR").is_none() {
-        // SAFETY: set before the renderer and its threads start.
-        unsafe {
-            env::set_var(
-                "DH2_SHADER_CACHE_DIR",
-                crate::platform::home::home().cache_dir().join("shaders"),
-            );
-        }
-    }
-    if env::var_os("DH2_SHADER_SHIPPED_CACHE_DIR").is_none() {
-        let shipped =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/shaders/dx12-cache");
-        if shipped.is_dir() {
-            // SAFETY: set before renderer threads start.
-            unsafe {
-                env::set_var("DH2_SHADER_SHIPPED_CACHE_DIR", shipped);
-            }
-        }
+    #[cfg(target_os = "windows")]
+    {
+        let count = wgpu_hal::dx12::install_shaders(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/shaders.dxil"
+        )));
+        crate::platform::client_diagnostics::record(&format!("Embedded D3D12 library ready ({count} shaders, offline compilation only)"));
     }
     let compute_threads = env::var("DH2_COMPUTE_THREADS")
         .ok()
@@ -274,7 +213,7 @@ pub(super) fn build(
     graphics.instance_flags =
         bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL.with_env();
     #[cfg(target_os = "windows")]
-    if !crate::env_present!("WGPU_BACKEND") {
+    {
         graphics.backends = Some(bevy::render::settings::Backends::DX12);
     }
     graphics.features |= bevy::render::settings::WgpuFeatures::DEPTH_CLIP_CONTROL
@@ -289,8 +228,6 @@ pub(super) fn build(
         .max_immediate_size
         .max(crate::rendering::bevy_backend::particle_meshes::IMMEDIATE_SIZE);
     graphics.limits = limits;
-    #[cfg(target_os = "windows")]
-    crate::platform::host_graphics::prefer_installed_dxc(&mut graphics);
     let mut plugins = DefaultPlugins
         .set(bevy::log::LogPlugin {
             custom_layer: crate::platform::client_diagnostics::log_layer,
@@ -1186,9 +1123,6 @@ pub(super) fn build(
         level,
         base_for_loading,
     )?;
-    if crate::env_present!("DH2_SHADER_PREPARE") {
-        app.add_systems(Update, finish_shader_preparation);
-    }
     super::load_timing::mark("app built");
     Ok(super::offscreen_runtime::Runtime::new(
         app,
@@ -1236,126 +1170,4 @@ pub fn main() {
         std::process::exit(1);
     }
     crate::platform::client_diagnostics::record("Game client exited normally");
-}
-
-/// Run the production loading path as an offline shader preparation job.
-///
-/// The preparation executable shares the real app builder and loading
-/// schedules with the game. It differs only in its host mode and in the
-/// renderer admission flag that permits the preparation job to write missing
-/// records while it walks the loading and warmup paths.
-pub fn prepare_shaders() {
-    if let Err(error) = prepare_shaders_inner() {
-        eprintln!("Shader preparation failed: {error}");
-        std::process::exit(1);
-    }
-}
-
-fn prepare_shaders_inner() -> Result<(), Box<dyn std::error::Error>> {
-    env::set_var("DH2_SHADER_PREPARE", "1");
-    env::set_var("DH2_BENCHMARK_OFFSCREEN", "1");
-    env::set_var("WGPU_BACKEND", "dx12");
-    if env::var_os("DH2_BENCHMARK_SECONDS").is_none() {
-        env::set_var("DH2_BENCHMARK_SECONDS", "3");
-    }
-    if env::var_os("DH2_BENCHMARK_WARMUP_SECONDS").is_none() {
-        env::set_var("DH2_BENCHMARK_WARMUP_SECONDS", "0");
-    }
-    if env::var_os("DH2_BENCHMARK_FRAMES").is_none() {
-        env::set_var("DH2_BENCHMARK_FRAMES", "0,1");
-    }
-    let Some(base) = crate::platform::game_folder::game_base_or_ask()? else {
-        return Err("shader preparation requires an installed game base".into());
-    };
-    let requested_level = env::var("DH2_SHADER_PREPARE_LEVEL").ok();
-    let size = env::var("DH2_BENCHMARK_SIZE").unwrap_or_else(|_| "1920x1080".to_owned());
-    let (width, height) = size
-        .split_once('x')
-        .ok_or("DH2_BENCHMARK_SIZE must be WIDTHxHEIGHT")?;
-    let extent = UVec2::new(width.parse()?, height.parse()?);
-    if extent.min_element() == 0 {
-        return Err("shader preparation dimensions must be positive".into());
-    }
-    let catalog = crate::archive::Catalog::shared(&base)?;
-    let mut levels = requested_level.into_iter().collect::<Vec<_>>();
-    if levels.is_empty() {
-        levels = catalog.paths_with_suffix(".bwm");
-    }
-    if levels.is_empty() {
-        levels.push(crate::assets::level::DEFAULT_LEVEL.to_owned());
-    }
-    let child = crate::env_present!("DH2_SHADER_PREPARE_CHILD");
-    if !child && std::env::var_os("DH2_SHADER_PREPARE_LEVEL").is_none() {
-        let executable = std::env::current_exe()?;
-        for mode in ["dwao", "hbao"] {
-            for level in &levels {
-                let status = std::process::Command::new(&executable)
-                    .env("DH2_SHADER_PREPARE_CHILD", "1")
-                    .env("DH2_SHADER_PREPARE_LEVEL", level)
-                    .env("DH2_SHADER_PREPARE_MODE", mode)
-                    .status()?;
-                if !status.success() {
-                    return Err(format!(
-                        "shader preparation child failed for {mode}/{level} with {status}"
-                    )
-                    .into());
-                }
-            }
-        }
-        return Ok(());
-    }
-    let modes = std::env::var("DH2_SHADER_PREPARE_MODE")
-        .map(|mode| vec![mode])
-        .unwrap_or_else(|_| vec!["dwao".to_owned(), "hbao".to_owned()]);
-    let config_path = std::env::var_os("DH2_HOST_CONFIG_PATH");
-    let config_root =
-        std::env::temp_dir().join(format!("dh2-shader-preparation-{}", std::process::id()));
-    std::fs::create_dir_all(&config_root)?;
-    for name in modes {
-        let hbao = i32::from(name == "hbao");
-        let config = config_root.join(format!("{name}.cfg"));
-        std::fs::write(&config, format!("r_hbao \"{hbao}\"\nr_skipSSAO \"0\"\n"))?;
-        env::set_var("DH2_HOST_CONFIG_PATH", &config);
-        for level in &levels {
-            info!("offline shader preparation: mode={name} level={level}");
-            let mut runtime = build(
-                base.clone(),
-                level.clone(),
-                HostMode::Offscreen {
-                    extent,
-                    pipelined: true,
-                },
-            )?;
-            while runtime.app.plugins_state() == bevy::app::PluginsState::Adding {
-                bevy::tasks::tick_global_task_pools_on_main_thread();
-                std::thread::yield_now();
-            }
-            runtime.app.finish();
-            runtime.app.cleanup();
-            let mut level_failed = false;
-            loop {
-                match runtime.step().map_err(std::io::Error::other)? {
-                    None => {}
-                    Some(bevy::app::AppExit::Success) => break,
-                    Some(bevy::app::AppExit::Error(code)) => {
-                        error!(
-                            "offline shader preparation skipped level after runtime load error: mode={name} level={level} code={code}"
-                        );
-                        level_failed = true;
-                        break;
-                    }
-                }
-            }
-            if level_failed {
-                continue;
-            }
-        }
-    }
-    if let Some(path) = config_path {
-        env::set_var("DH2_HOST_CONFIG_PATH", path);
-    } else {
-        env::remove_var("DH2_HOST_CONFIG_PATH");
-    }
-    let _ = std::fs::remove_dir_all(config_root);
-    Ok(())
 }

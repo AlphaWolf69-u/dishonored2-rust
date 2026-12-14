@@ -7,6 +7,7 @@
     view_transformations::position_world_to_clip,
 }
 
+#import dh2_surface::surface
 #ifdef DH2_VERTEX_PROBE
 #import dh2_indirect::{vertex_lighting, pack_vertex_irradiance}
 #endif
@@ -250,7 +251,7 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     let bitangent = cross(out.world_normal, out.world_tangent.xyz) * out.world_tangent.w;
 #endif
     let packed = pack_vertex_irradiance(lighting.sh, out.world_tangent.xyz, bitangent,
-        out.world_normal, (#{DH2_ALPHA_FLAGS}u & 4u) != 0u);
+        out.world_normal, (surface.misc.w & 4u) != 0u);
     out.probe_luminance = packed.luminance;
     out.probe_chroma_a = packed.chroma_a;
     out.probe_chroma_b = packed.chroma_b;
@@ -266,12 +267,12 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
 #endif
 #ifdef DH2_FOG_VERTEX
 #ifdef DH2_DECAL_INSTANCES
-    out.fog_color=material_fog_vertex(out.position,out.world_position.xyz,(#{DH2_ALPHA_FLAGS}u&32u)!=0u,projection.receiver.indices.x);
+    out.fog_color=material_fog_vertex(out.position,out.world_position.xyz,(surface.misc.w&32u)!=0u,projection.receiver.indices.x);
 #else
 #ifdef DH2_PARTICLE_INSTANCES
-    out.fog_color=material_fog_vertex(out.position,out.world_position.xyz,(#{DH2_ALPHA_FLAGS}u&32u)!=0u,particle.parameters.w);
+    out.fog_color=material_fog_vertex(out.position,out.world_position.xyz,(surface.misc.w&32u)!=0u,particle.parameters.w);
 #else
-    out.fog_color=material_fog_vertex(out.position,out.world_position.xyz,(#{DH2_ALPHA_FLAGS}u&32u)!=0u,mesh[vertex.instance_index].tag);
+    out.fog_color=material_fog_vertex(out.position,out.world_position.xyz,(surface.misc.w&32u)!=0u,mesh[vertex.instance_index].tag);
 #endif
 #endif
 #endif // DH2_DECAL_INSTANCES

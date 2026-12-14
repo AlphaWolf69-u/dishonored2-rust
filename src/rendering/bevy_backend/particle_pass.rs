@@ -769,65 +769,7 @@ impl ParticlePrograms {
     }
 }
 
-/// The FX colour pass shader: shared lighting and fog modules with the
-/// particle programs.
-pub fn particle_shader_source() -> String {
-    let fog = include_str!("../../../assets/shaders/dh2_fog_material.wgsl")
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("#import"))
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace("@group(#{MATERIAL_BIND_GROUP})", "@group(2)");
-    // Directives are stripped; only the particle-surface instancing branch
-    // (never defined for the FX pass) is removed with its body.
-    let shared_source = |source: &str| {
-        let mut instanced = None;
-        source
-            .lines()
-            .filter(|line| {
-                let directive = line.trim_start();
-                match (directive, instanced) {
-                    ("#ifdef DH2_PARTICLE_INSTANCES", _) => instanced = Some(true),
-                    ("#else", Some(true)) => instanced = Some(false),
-                    ("#endif", Some(_)) => instanced = None,
-                    _ => return instanced != Some(true) && !directive.starts_with('#'),
-                }
-                false
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let lighting_source = [
-        super::probe_weights::SHADER_SOURCE.to_owned(),
-        shared_source(include_str!("../../../assets/shaders/dh2_shadow.wgsl")),
-        shared_source(include_str!("../../../assets/shaders/dh2_tlf_list.wgsl")),
-        shared_source(include_str!(
-            "../../../assets/shaders/dh2_light_scattering.wgsl"
-        )),
-        shared_source(include_str!("../../../assets/shaders/dh2_indirect.wgsl")),
-        shared_source(include_str!("../../../assets/shaders/dh2_reflection.wgsl")),
-        shared_source(include_str!("../../../assets/shaders/dh2_fresnel.wgsl")),
-        shared_source(include_str!("../../../assets/shaders/dh2_ward.wgsl")),
-        shared_source(include_str!("../../../assets/shaders/dh2_oit.wgsl")),
-        include_str!("../../../assets/shaders/dh2_area_light.wgsl").to_owned(),
-        shared_source(include_str!(
-            "../../../assets/shaders/dh2_parallel_receiver.wgsl"
-        )),
-        shared_source(include_str!(
-            "../../../assets/shaders/dh2_local_receiver.wgsl"
-        )),
-        include_str!("../../../assets/shaders/dh2_particle_lighting.wgsl").to_owned(),
-    ]
-    .join("\n")
-    .replace("@group(#{MATERIAL_BIND_GROUP})", "@group(3)");
-    let source = format!(
-        "{lighting_source}\n{}\n{}\n{}\n{fog}",
-        include_str!("../../../assets/shaders/dh2_fog_math.wgsl"),
-        include_str!("../../../assets/shaders/dh2_fog_alpha.wgsl"),
-        include_str!("../../../assets/shaders/dh2_particles.wgsl")
-    );
-    source
-}
+pub use super::shader_sources::particle_shader_source;
 
 /// Mutable level buffers and material bindings, separate from device programs.
 pub struct ParticlePass {
@@ -1785,7 +1727,7 @@ impl ParticlePass {
             if source.distortion || source.liquid || source.dissolve || source.add_liquid {
                 0
             } else {
-                source.option("fx/opt/use_lighting")?
+                source.option("fx/opt/use_lighting")?.min(3)
             };
         let water_options = if source.scrolling_water {
             u8::from(source.option("fx/opt/water_alpha_mask_spec")? != 0)
@@ -2007,8 +1949,7 @@ impl ParticlePass {
 
     /// Host loading scheduling: acquire at most the requested number of new
     /// variants before returning to the UI. Cached variants consume no quota.
-    /// The loading gate stays closed until both water states of every authored
-    /// material exist. Ordinary gameplay retains the unbounded path.
+    /// Both water states use the same embedded shader bytecode.
     pub(super) fn prepare_materials_bounded<'a>(
         &mut self,
         images: &mut super::particle_images::ParticleImagesGpu,

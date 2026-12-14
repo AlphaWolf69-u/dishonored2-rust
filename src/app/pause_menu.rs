@@ -107,7 +107,6 @@ enum Command {
         dt: f64,
         progress: f64,
         ready: bool,
-        shader_compiling: bool,
     },
     EndLoading,
     LoadingKey {
@@ -715,12 +714,11 @@ impl PauseMenu {
         });
         receive
     }
-    pub(super) fn tick_loading(&self, dt: f64, progress: f64, ready: bool, shader_compiling: bool) {
+    pub(super) fn tick_loading(&self, dt: f64, progress: f64, ready: bool) {
         let _ = self.commands.send(Command::LoadingTick {
             dt,
             progress,
             ready,
-            shader_compiling,
         });
     }
     pub(super) fn loading_key(&self, down: bool, vk: u32) {
@@ -859,7 +857,7 @@ fn batch(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
     let first = inbox.recv().ok()?;
     let mut out: Vec<Command> = Vec::new();
     let mut tick: Option<(f64, std::time::Instant)> = None;
-    let mut loading_tick: Option<(f64, f64, bool, bool)> = None;
+    let mut loading_tick: Option<(f64, f64, bool)> = None;
     for command in std::iter::once(first).chain(inbox.try_iter()) {
         match command {
             Command::StartHud { .. } | Command::EndHud => {
@@ -874,13 +872,11 @@ fn batch(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
                 dt,
                 progress,
                 ready,
-                shader_compiling,
             } => {
                 loading_tick = Some((
-                    loading_tick.map_or(dt, |(sum, _, _, _)| sum + dt),
+                    loading_tick.map_or(dt, |(sum, _, _)| sum + dt),
                     progress,
                     ready,
-                    shader_compiling,
                 ));
             }
             Command::Loading { .. } | Command::EndLoading => {
@@ -900,11 +896,10 @@ fn batch(inbox: &Receiver<Command>) -> Option<Vec<Command>> {
     }
     out.extend(tick.map(|(dt, sent)| Command::Tick(dt, sent)));
     out.extend(loading_tick.map(
-        |(dt, progress, ready, shader_compiling)| Command::LoadingTick {
+        |(dt, progress, ready)| Command::LoadingTick {
             dt,
             progress,
             ready,
-            shader_compiling,
         },
     ));
     Some(out)
@@ -1088,10 +1083,9 @@ fn run(inbox: Receiver<Command>, outbox: Sender<Event>) {
                     dt,
                     progress,
                     ready,
-                    shader_compiling,
                 } => {
                     if let Some((movie, frames)) = loading.as_mut() {
-                        let _ = frames.send(movie.frame(dt, progress, ready, shader_compiling));
+                        let _ = frames.send(movie.frame(dt, progress, ready));
                     }
                 }
                 Command::LoadingKey { down, vk } => {

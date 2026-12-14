@@ -206,18 +206,7 @@ fn copy_sources_with_water(
             .collect::<Vec<_>>(),
         usage: BufferUsages::UNIFORM,
     });
-    let mut shader = SHADER.to_owned();
-    let tail = "i-=sizes.shadow_width*sizes.shadow_height;output[index]=parallel[i];";
-    let mut extra = "i-=sizes.shadow_width*sizes.shadow_height;let parallel_count=arrayLength(&parallel);if i<parallel_count {output[index]=parallel[i];return;}i-=parallel_count;".to_owned();
-    if stencil.is_some() {
-        shader.push_str("\n@group(0) @binding(6) var water_stencil:texture_2d<u32>;\n");
-        extra.push_str("let sw=textureDimensions(water_stencil);let sn=sw.x*sw.y;if i<sn {output[index]=textureLoad(water_stencil,vec2<i32>(vec2(i%sw.x,i/sw.x)),0).x;return;}i-=sn;");
-    }
-    if radiance.is_some() {
-        shader.push_str("\n@group(0) @binding(7) var fog_radiance:texture_2d<f32>;\n");
-        extra.push_str("let rw=textureDimensions(fog_radiance);let pixel=i/4u;output[index]=bitcast<u32>(textureLoad(fog_radiance,vec2<i32>(vec2(pixel%rw.x,pixel/rw.x)),0)[i%4u]);");
-    }
-    shader = shader.replace(tail, &extra);
+    let shader = super::shader_sources::fog_capture(stencil.is_some(), radiance.is_some());
     let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {
         label: Some("F8 fog numeric copy"),
         source: ShaderSource::Wgsl(shader.into()),
@@ -333,24 +322,3 @@ fn finish(mut gpu: ResMut<FogCaptureGpu>, device: Res<RenderDevice>) {
             .detach();
     }
 }
-const SHADER: &str = r#"
-struct Sizes { full:vec2<u32>, atlas:vec2<u32>, layers:u32, shadow_width:u32, shadow_height:u32, total:u32, }
-@group(0) @binding(0) var<uniform> sizes:Sizes;
-@group(0) @binding(1) var depth:texture_depth_2d;
-@group(0) @binding(2) var atlas:texture_depth_2d_array;
-@group(0) @binding(3) var shadow:texture_2d<f32>;
-@group(0) @binding(4) var<storage,read> parallel:array<u32>;
-@group(0) @binding(5) var<storage,read_write> output:array<u32>;
-@compute @workgroup_size(64) fn capture(@builtin(global_invocation_id) id:vec3<u32>) {
-    let index=id.x+id.y*16384u;
-    if index>=sizes.total {return;}
-    var i=index;
-    let n=sizes.full.x*sizes.full.y;
-    if i<n {output[index]=bitcast<u32>(textureLoad(depth,vec2<i32>(vec2<u32>(i%sizes.full.x,i/sizes.full.x)),0));return;}
-    i-=n;let area=sizes.atlas.x*sizes.atlas.y;
-    if i<area*sizes.layers {output[index]=bitcast<u32>(textureLoad(atlas,vec2<i32>(vec2<u32>(i%sizes.atlas.x,(i/sizes.atlas.x)%sizes.atlas.y)),i32(i/area),0));return;}
-    i-=area*sizes.layers;
-    if i<sizes.shadow_width*sizes.shadow_height {output[index]=bitcast<u32>(textureLoad(shadow,vec2<i32>(vec2<u32>(i%sizes.shadow_width,i/sizes.shadow_width)),0).x);return;}
-    i-=sizes.shadow_width*sizes.shadow_height;output[index]=parallel[i];
-}
-"#;

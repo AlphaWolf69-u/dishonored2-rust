@@ -16,6 +16,7 @@ pub struct FogSunMaskUniform {
     pub projection: Vec4,
     pub viewport: Vec4,
     pub game_world_from_view: Mat4,
+    pub depth_scale: Vec2,
 }
 impl FogSunMaskUniform {
     pub fn sprite(
@@ -35,6 +36,7 @@ impl FogSunMaskUniform {
             threshold_bias: Vec4::ZERO,
             threshold_scale: Vec4::ZERO,
             game_world_from_view: Mat4::IDENTITY,
+            depth_scale: Vec2::ONE,
         }
     }
     /// `game_world_from_view` maps camera vectors to the game's Z-up basis.
@@ -45,6 +47,7 @@ impl FogSunMaskUniform {
         view: FogView,
         game_world_from_view: Mat4,
         extent: UVec2,
+        depth_scale: Vec2,
     ) -> Self {
         Self {
             transform1: projection.transform1,
@@ -60,6 +63,7 @@ impl FogSunMaskUniform {
             ),
             viewport: Vec4::new(extent.x as f32, extent.y as f32, settings.depth_start, 0.),
             game_world_from_view,
+            depth_scale,
         }
     }
 }
@@ -133,13 +137,6 @@ impl FogSunMaskPipelines {
         Self::with_program(device, &FogSunProgram::new(device))
     }
     pub fn with_program(device: &RenderDevice, program: &FogSunProgram) -> Self {
-        Self::with_depth_scale(device, program, [1., 1.])
-    }
-    pub fn with_depth_scale(
-        device: &RenderDevice,
-        program: &FogSunProgram,
-        depth_scale: [f32; 2],
-    ) -> Self {
         let module = program.module.clone();
         let pipeline_layout = program.pipeline_layout.clone();
         let layout = program.layout.clone();
@@ -147,8 +144,6 @@ impl FogSunMaskPipelines {
             let constants = [
                 ("SUN_SCATTERING", f64::from(u32::from(index != 0))),
                 ("SUN_SHADOWING", f64::from(u32::from(index == 2))),
-                ("SUN_DEPTH_SCALE_X", f64::from(depth_scale[0])),
-                ("SUN_DEPTH_SCALE_Y", f64::from(depth_scale[1])),
             ];
             crate::rendering::bevy_backend::pipeline_preparation::render(
                 device,

@@ -267,13 +267,6 @@ pub fn main() {
     launch::main();
 }
 
-/// Build the renderer in a headless preparation process and materialize every
-/// pipeline reached by the production loading path. This is a build tool
-/// entry point, so it never starts the interactive client or a gameplay loop.
-pub fn prepare_shaders() {
-    launch::prepare_shaders();
-}
-
 mod projected_decals;
 
 mod rigid_body;

@@ -162,6 +162,7 @@ pub mod ocean_waves;
 pub mod physics_queries;
 #[cfg(feature = "game")]
 pub(crate) mod pipeline_preparation;
+mod shader_sources;
 #[cfg(feature = "game")]
 pub mod pipeline_state;
 #[cfg(feature = "game")]

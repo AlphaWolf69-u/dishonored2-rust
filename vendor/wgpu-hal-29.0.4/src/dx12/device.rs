@@ -28,8 +28,7 @@ use crate::{
     },
     dx12::{
         borrow_optional_interface_temporarily, pipeline_desc::RenderPipelineStateStreamDesc,
-        shader_compilation, suballocation, DCompLib, DynamicStorageBufferOffsets, Event,
-        ShaderCacheKey, ShaderCacheValue,
+        suballocation, DCompLib, DynamicStorageBufferOffsets, Event,
     },
     AccelerationStructureEntries, TlasInstance,
 };
@@ -50,7 +49,6 @@ impl super::Device {
         library: &Arc<D3D12Lib>,
         dcomp_lib: &Arc<DCompLib>,
         memory_budget_thresholds: wgt::MemoryBudgetThresholds,
-        compiler_container: Arc<shader_compilation::CompilerContainer>,
         backend_options: wgt::Dx12BackendOptions,
     ) -> Result<Self, crate::DeviceError> {
         if private_caps
@@ -227,8 +225,6 @@ impl super::Device {
             render_doc: Default::default(),
             null_rtv_handle,
             mem_allocator,
-            compiler_container,
-            shader_cache: Default::default(),
             sampler_index_buffers: Default::default(),
             counters: Default::default(),
         })
@@ -373,145 +369,21 @@ impl super::Device {
 
                     (source, entry_point)
                 };
-                log::debug!(
-                    "Naga generated shader for {entry_point:?} at {naga_stage:?}:\n{source}"
-                );
-
-                ShaderCacheKey {
-                    source,
-                    entry_point,
-                    stage: naga_stage,
-                    shader_model: naga_options.shader_model,
-                }
+                (source, entry_point)
             }
-            super::ShaderModuleSource::HlslPassthrough(passthrough) => ShaderCacheKey {
-                source: passthrough.shader.clone(),
-                entry_point: stage.entry_point.to_string(),
-                stage: naga_stage,
-                shader_model: naga_options.shader_model,
-            },
-            super::ShaderModuleSource::DxilPassthrough(passthrough) => {
-                return Ok(super::CompiledShader::Precompiled(
-                    passthrough.shader.clone(),
-                ))
+            super::ShaderModuleSource::HlslPassthrough(shader) => (shader.shader.clone(), stage.entry_point.to_string()),
+            super::ShaderModuleSource::DxilPassthrough(shader) => {
+                return Ok(super::CompiledShader(Cow::Owned(shader.shader.clone())))
             }
         };
-
-        {
-            let mut shader_cache = self.shader_cache.lock();
-            let nr_of_shaders_compiled = shader_cache.nr_of_shaders_compiled;
-            if let Some(value) = shader_cache.entries.get_mut(&key) {
-                value.last_used = nr_of_shaders_compiled;
-                return Ok(value.shader.clone());
-            }
-        }
-
-        let source_name = stage.module.raw_name.as_deref();
-
-        let full_stage = format!("{}_{}", naga_stage.to_hlsl_str(), key.shader_model.to_str());
-
-        // DH2: compiled bytecode persists between runs in DH2_SHADER_CACHE_DIR,
-        // so a pipeline built in a frame (lazily created passes, Bevy's
-        // pipeline cache) reads its shaders instead of running the compiler.
-        let compiler = match &*self.compiler_container {
-            shader_compilation::CompilerContainer::Fxc(_) => "fxc",
-            _ => "dxc",
-        };
-        let disk_key = format!("dh2-shader-cache-1\n{compiler}\n{full_stage}\n{}\n{}", key.entry_point, key.source);
-        let disk_path = std::env::var_os("DH2_SHADER_CACHE_DIR").map(|directory| {
-            let mut hash = 14695981039346656037u64;
-            for byte in disk_key.as_bytes() {
-                hash = (hash ^ u64::from(*byte)).wrapping_mul(1099511628211);
-            }
-            std::path::PathBuf::from(directory).join(std::format!("{:016x}.bin", hash))
-        });
-        let shipped_path = std::env::var_os("DH2_SHADER_SHIPPED_CACHE_DIR").and_then(|directory| {
-            disk_path.as_ref().and_then(|path| {
-                path.file_name().map(|name| std::path::PathBuf::from(directory).join(name))
-            })
-        });
-        let read_cached = |path: &std::path::Path| {
-            let bytes = std::fs::read(path).ok()?;
-            let header = bytes.get(..8)?;
-            let key_length = u64::from_le_bytes(header.try_into().ok()?) as usize;
-            let stored = bytes.get(8..8usize.checked_add(key_length)?)?;
-            (stored == disk_key.as_bytes()).then(|| bytes[8 + key_length..].to_vec())
-        };
-        let cached = shipped_path.as_deref().and_then(read_cached).or_else(|| disk_path.as_deref().and_then(read_cached));
-        let compiled_shader = if let Some(bytes) = cached {
-            super::CompiledShader::Precompiled(bytes)
-        } else {
-            // The shipped cache is the only runtime source of D3D12 shader
-            // bytecode. Compilation is permitted solely for the offline
-            // preparation executable. A game miss is a coverage defect and
-            // must never start DXC or FXC on any loading or gameplay thread.
-            if std::env::var_os("DH2_SHADER_PREPARE").is_none() {
-                log::error!(
-                    "shader cache miss in release client: stage={full_stage} entry={}",
-                    key.entry_point
-                );
-                return Err(crate::PipelineError::Linkage(
-                    stage_bit,
-                    "shader is absent from shipped cache".into(),
-                ));
-            }
-            if std::env::var_os("DH2_SHADER_PREPARE").is_some()
-                && std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
-            {
-                log::debug!(
-                    "shader preparation fallback after loading gate: stage={full_stage} entry={}",
-                    key.entry_point
-                );
-            } else {
-                log::debug!(
-                    "shader fallback compilation during loading: stage={full_stage} entry={}",
-                    key.entry_point
-                );
-            }
-            let compiled = self.compiler_container.compile(
-                self,
-                &key.source,
-                source_name,
-                &key.entry_point,
-                stage_bit,
-                &full_stage,
-            )?;
-            if let Some(path) = &disk_path {
-                let native = compiled.create_native_shader();
-                // SAFETY: the bytecode blob is alive while `compiled` is.
-                let blob = unsafe { std::slice::from_raw_parts(native.pShaderBytecode.cast::<u8>(), native.BytecodeLength) };
-                let mut file = (disk_key.len() as u64).to_le_bytes().to_vec();
-                file.extend_from_slice(disk_key.as_bytes());
-                file.extend_from_slice(blob);
-                let temporary = path.with_extension(std::format!("{}.tmp", std::process::id()));
-                if path.parent().is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
-                    && std::fs::write(&temporary, &file).is_ok()
-                {
-                    let _ = std::fs::rename(&temporary, path);
-                }
-            }
-            compiled
-        };
-
-        {
-            let mut shader_cache = self.shader_cache.lock();
-            shader_cache.nr_of_shaders_compiled += 1;
-            let nr_of_shaders_compiled = shader_cache.nr_of_shaders_compiled;
-            let value = ShaderCacheValue {
-                last_used: nr_of_shaders_compiled,
-                shader: compiled_shader.clone(),
-            };
-            shader_cache.entries.insert(key, value);
-
-            // Retain all entries that have been used since we compiled the last 100 shaders.
-            if shader_cache.entries.len() > 200 {
-                shader_cache
-                    .entries
-                    .retain(|_, v| v.last_used >= nr_of_shaders_compiled - 100);
-            }
-        }
-
-        Ok(compiled_shader)
+        let (source, entry) = key;
+        let id = super::library::shader_id(naga_stage.to_hlsl_str(), &entry, &source);
+        let bytes = super::library::find(&id).ok_or_else(|| {
+            let msg = format!("D3D12 shader absent from executable: {naga_stage:?} {entry} {}", blake3::Hash::from(id).to_hex());
+            log::error!("{msg}");
+            crate::PipelineError::Linkage(stage_bit, msg)
+        })?;
+        Ok(super::CompiledShader(Cow::Borrowed(bytes)))
     }
 
     pub fn raw_device(&self) -> &Direct3D12::ID3D12Device {
@@ -1949,13 +1821,9 @@ impl crate::Device for super::Device {
     ) -> Result<super::ShaderModule, crate::ShaderError> {
         self.counters.shader_modules.add(1);
 
-        let raw_name = desc
-            .label
-            .and_then(|label| alloc::ffi::CString::new(label).ok());
         match shader {
             crate::ShaderInput::Naga(naga) => Ok(super::ShaderModule {
                 source: super::ShaderModuleSource::Naga(naga),
-                raw_name,
                 runtime_checks: desc.runtime_checks,
             }),
             crate::ShaderInput::Dxil {
@@ -1966,7 +1834,6 @@ impl crate::Device for super::Device {
                     shader: shader.to_vec(),
                     num_workgroups,
                 }),
-                raw_name,
                 runtime_checks: desc.runtime_checks,
             }),
             crate::ShaderInput::Hlsl {
@@ -1977,7 +1844,6 @@ impl crate::Device for super::Device {
                     shader: shader.to_owned(),
                     num_workgroups,
                 }),
-                raw_name,
                 runtime_checks: desc.runtime_checks,
             }),
             crate::ShaderInput::SpirV(_)

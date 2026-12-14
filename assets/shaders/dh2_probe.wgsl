@@ -31,7 +31,7 @@
 }
 #import bevy_pbr::pbr_bindings::material
 
-#import dh2_surface::{evaluate_surface, unpack_bc5_normal_map, surface, compiled_misc, compiled_shadow, translucency_mask}
+#import dh2_surface::{evaluate_surface, unpack_bc5_normal_map, surface, translucency_mask}
 #import dh2_surface::{diffuse0, bump0, gloss0, lightmap, emissive_map, surface_sampler, surface_anisotropic_sampler}
 #import dh2_vista::vista_lighting
 #import dh2_indirect::{probe_sh, PackedIrradiance, unpack_diffuse, probe_diffuse}
@@ -95,7 +95,7 @@ fn fragment(
     return movie_out;
 #else
     var pbr_input = pbr_input_from_standard_material(vertex_output, is_front);
-    if compiled_misc.z==9u {
+    if surface.misc.z==9u {
         var uv=vec2(0.0);var color=vec4(1.0);
 #ifdef VERTEX_UVS_A
         uv=vertex_output.uv;
@@ -108,7 +108,7 @@ fn fragment(
             textureSampleGrad(diffuse0,surface_anisotropic_sampler,uv,dpdx(uv),dpdy(uv))*color);
         return out;
     }
-    if compiled_misc.z==7u || compiled_misc.z==8u {
+    if surface.misc.z==7u || surface.misc.z==8u {
         var uv=vec2(0.0);var color=vec4(1.0);
 #ifdef VERTEX_UVS_A
         uv=vertex_output.uv;
@@ -116,12 +116,12 @@ fn fragment(
 #ifdef VERTEX_COLORS
         color=vertex_output.color;
 #endif
-        let sky=sky_colour(uv,vertex_output.world_position.xyz,vertex_output.world_normal,color,compiled_misc.z==8u);
+        let sky=sky_colour(uv,vertex_output.world_position.xyz,vertex_output.world_normal,color,surface.misc.z==8u);
         var out:ProbeOutput;
         out.color=main_pass_post_lighting_processing(pbr_input,vec4(sky.rgb*139.26*view.exposure,sky.a));
         return out;
     }
-    if compiled_misc.z == 4u {
+    if surface.misc.z == 4u {
         var uv0=vec2<f32>(0.0);
         var uv1=vec2<f32>(0.0);
 #ifdef VERTEX_UVS_A
@@ -132,7 +132,7 @@ fn fragment(
 #endif
         let diffuse=textureSampleGrad(diffuse0,surface_anisotropic_sampler,uv0,dpdx(uv0),dpdy(uv0));
         if diffuse.a < 0.5 { discard; }
-        let face=select(1.0,-1.0,!is_front && (compiled_misc.w & 4u)!=0u);
+        let face=select(1.0,-1.0,!is_front && (surface.misc.w & 4u)!=0u);
         let geometric_normal=normalize(vertex_output.world_normal*face);
         var N=geometric_normal;
         var T=vec3<f32>(0.0);
@@ -141,7 +141,7 @@ fn fragment(
         T=vertex_output.world_tangent.xyz;
         B=cross(N,T)*vertex_output.world_tangent.w;
 #endif
-        if compiled_misc.x!=0u {
+        if surface.misc.x!=0u {
             let xy=textureSampleGrad(bump0,surface_sampler,uv0,dpdx(uv0),dpdy(uv0)).xy;
             let normal=unpack_bc5_normal_map(xy);
             N=normalize(normal.x*T+normal.y*B+normal.z*N);
@@ -149,7 +149,7 @@ fn fragment(
             B=cross(N,T);
         }
         var gloss=surface.ranges.y;
-        if #{DH2_HAS_GLOSS}u!=0u {
+        if surface.flags.y!=0u {
             gloss=mix(surface.ranges.x,surface.ranges.y,
                 textureSampleGrad(gloss0,surface_sampler,uv0,dpdx(uv0),dpdy(uv0)).r);
         }
@@ -181,7 +181,7 @@ fn fragment(
     var skin_kernel=0.0;
     var hair_ibl_tangent=vec3<f32>(0.0);
     var hair_albedo=vec4<f32>(0.0);
-    if compiled_misc.z == 1u || compiled_misc.z == 2u || compiled_misc.z == 6u || compiled_misc.z == 11u || compiled_misc.z == 12u || compiled_misc.z == 13u {
+    if surface.misc.z == 1u || surface.misc.z == 2u || surface.misc.z == 6u || surface.misc.z == 11u || surface.misc.z == 12u || surface.misc.z == 13u {
         var uv = vec2<f32>(0.0);
 #ifdef VERTEX_UVS_A
         uv = vertex_output.uv;
@@ -202,14 +202,14 @@ fn fragment(
         pbr_input.material.perceptual_roughness = authored.roughness;
         pbr_input.material.metallic = authored.metallic;
         pbr_input.diffuse_occlusion = vec3<f32>(ambient_occlusion(
-            vertex_output.position.xy, authored.occlusion, (compiled_misc.w & 64u) != 0u));
+            vertex_output.position.xy, authored.occlusion, (surface.misc.w & 64u) != 0u));
         // Native twoSidedLighting reverses the whole geometric TBN, not just
         // the normal-map Z lane (BRDF_vegetation's original-basis recovery).
-        let face_factor = select(1.0, -1.0, !is_front && (compiled_misc.w & 4u) != 0u);
+        let face_factor = select(1.0, -1.0, !is_front && (surface.misc.w & 4u) != 0u);
         pbr_input.world_normal = face_factor * vertex_output.world_normal;
         pbr_input.N = normalize(pbr_input.world_normal);
 #ifdef VERTEX_TANGENTS
-        if compiled_misc.x != 0u {
+        if surface.misc.x != 0u {
             let normal = unpack_bc5_normal_map(authored.normal_xy);
             let n = vertex_output.world_normal;
             let t = vertex_output.world_tangent;
@@ -224,7 +224,7 @@ fn fragment(
         pbr_input.direct_surface=ward_surface(pbr_input.N,pbr_input.V,authored.roughness,
             authored.direct_diffuse,authored.direct_ior,surface.direct.x,surface.direct.y,
             authored.fresnel_strength);
-        if compiled_misc.z==1u && (compiled_misc.w&64u)!=0u {
+        if surface.misc.z==1u && (surface.misc.w&64u)!=0u {
             // arkDefaultHelpers::ComputeGlassTransmittance ($isAlpha).
             let glass_v=pbr_input.V;let glass_n=pbr_input.N;
             let vdotn=clamp(dot(glass_v,glass_n),0.0,1.0);
@@ -246,7 +246,7 @@ fn fragment(
 #endif
             glass_scale=vec2(exit,specular);
         }
-        if compiled_misc.z == 2u && surface.vegetation_options.x != 0.0 {
+        if surface.misc.z == 2u && surface.vegetation_options.x != 0.0 {
             // arkVegetation translucency: surf.translucency from translucencyMap
             // (else vertex colour, i.e. 1), and the albedo saturated and
             // brightened in HSV into the transmittance colour.
@@ -323,7 +323,7 @@ fn fragment(
             // $texcoords (alpha already clipped at hairAlphaTest).
             let albedo=textureSampleGrad(diffuse0,surface_anisotropic_sampler,uv,dpdx(uv),dpdy(uv));
             let flags=surface.hair_flags.x;
-            let face_factor=select(1.0,-1.0,!is_front && (compiled_misc.w & 4u)!=0u);
+            let face_factor=select(1.0,-1.0,!is_front && (surface.misc.w & 4u)!=0u);
             let vertex_normal=normalize(face_factor*vertex_output.world_normal);
             var tangent=vec3<f32>(0.0);var bitangent=vec3<f32>(0.0);
 #ifdef VERTEX_TANGENTS
@@ -333,7 +333,7 @@ fn fragment(
 #else
             bitangent=cross(vertex_output.world_normal,tangent)*vertex_output.world_tangent.w;
 #endif
-            if compiled_misc.x!=0u {
+            if surface.misc.x!=0u {
                 // HQ_FetchAndComputeNormalAndTBN re-derives T and B from the
                 // bumped normal and the vertex bitangent.
                 tangent=normalize(cross(bitangent,pbr_input.N));
@@ -357,7 +357,7 @@ fn fragment(
                 let ts_flow=unpack_bc5_normal_map(textureSampleGrad(hair_flow_map,surface_anisotropic_sampler,uv,dpdx(uv),dpdy(uv)).rg);
                 var ws_flow=ts_flow.x*tangent+ts_flow.y*bitangent+ts_flow.z*vertex_normal;
                 ws_flow/=length(ws_flow)+1e-6;
-                if compiled_misc.x!=0u {flow_angle+=acos(clamp(dot(pbr_input.N,ws_flow),-1.0,1.0));}
+                if surface.misc.x!=0u {flow_angle+=acos(clamp(dot(pbr_input.N,ws_flow),-1.0,1.0));}
                 else {flow_angle+=acos(clamp(ts_flow.z,-1.0,1.0));}
             }
             var noise_mask=1.0;
@@ -460,7 +460,7 @@ fn fragment(
                 surface.direct.x,surface.direct.y,1.0);
         }
 #endif
-        if compiled_misc.z==6u {
+        if surface.misc.z==6u {
             let clip_w=(view.clip_from_world*vertex_output.world_position).w;
             var alpha=filling_plane_alpha(authored.albedo.a,vertex_output.world_position.xyz,clip_w);
             if (surface.filling_flags.x & 2u)!=0u {
@@ -515,16 +515,16 @@ fn fragment(
         let probe_irradiance = unpack_diffuse(PackedIrradiance(vertex_output.probe_luminance,
             vertex_output.probe_chroma_a, vertex_output.probe_chroma_b),
             ambient_normal, vertex_output.world_tangent.xyz, bitangent,
-            vertex_output.world_normal, pbr_input.diffuse_occlusion.x, (compiled_misc.w & 4u) != 0u);
+            vertex_output.world_normal, pbr_input.diffuse_occlusion.x, (surface.misc.w & 4u) != 0u);
         indirect = probe_irradiance * diffuse_response;
-        if compiled_misc.z == 2u && surface.vegetation_options.x != 0.0 {
+        if surface.misc.z == 2u && surface.vegetation_options.x != 0.0 {
             // ComputeVegetationAmbientLighting: back irradiance along -vertexNormal
             // through Rho_t (specularTintDielectric) and the transmittance colour.
             let t=pbr_input.direct_surface.translucency;
             let back=unpack_diffuse(PackedIrradiance(vertex_output.probe_luminance,
                 vertex_output.probe_chroma_a, vertex_output.probe_chroma_b),
                 -t.vertex_normal, vertex_output.world_tangent.xyz, bitangent,
-                vertex_output.world_normal, pbr_input.diffuse_occlusion.x, (compiled_misc.w & 4u) != 0u);
+                vertex_output.world_normal, pbr_input.diffuse_occlusion.x, (surface.misc.w & 4u) != 0u);
             let rho=vec3(1.0)-(vec3(1.0)-surface.specular_dielectric.rgb)*vegetation_albedo;
             let amount=ward_translucency(t,t.weight,-t.vertex_normal,pbr_input.V);
             indirect += surface.vegetation_options.y * rho * t.transmittance * back * amount * diffuse_response;
@@ -532,7 +532,7 @@ fn fragment(
 #else
         indirect = probe_diffuse(ambient_normal, probe_index)
             * diffuse_response * pbr_input.diffuse_occlusion;
-        if compiled_misc.z == 2u && surface.vegetation_options.x != 0.0 {
+        if surface.misc.z == 2u && surface.vegetation_options.x != 0.0 {
             let t=pbr_input.direct_surface.translucency;
             let rho=vec3(1.0)-(vec3(1.0)-surface.specular_dielectric.rgb)*vegetation_albedo;
             let amount=ward_translucency(t,t.weight,-t.vertex_normal,pbr_input.V);
@@ -544,7 +544,7 @@ fn fragment(
         skin_ambient_out=indirect;
         indirect=vec3(0.0);
 #endif
-        if compiled_misc.z==1u || compiled_misc.z==2u || compiled_misc.z==6u || compiled_misc.z==11u || compiled_misc.z==12u || compiled_misc.z==13u {
+        if surface.misc.z==1u || surface.misc.z==2u || surface.misc.z==6u || surface.misc.z==11u || surface.misc.z==12u || surface.misc.z==13u {
             var reflection_indices_gain=vec4(0.0);
             var reflection_barycentrics=vec2(0.0);
 #ifdef DH2_VERTEX_PROBE
@@ -591,7 +591,7 @@ fn fragment(
             indirect=indirect*glass_scale.x+glass_scale.y*pbr_input.diffuse_occlusion*reflected_light(probe_index,vertex_output.world_position.xyz,
                 pbr_input.N,normalize(view.world_position-vertex_output.world_position.xyz),
                 pbr_input.material.perceptual_roughness,specular_reflectance,
-                compiled_misc.z==2u || compiled_misc.z==11u,
+                surface.misc.z==2u || surface.misc.z==11u,
                 reflection_indices_gain,reflection_barycentrics)
 #ifdef DH2_SKIN
                 // BRDF_skin::ComputeIndirect weights COMPUTE_IBL by tweak.w.
@@ -630,11 +630,11 @@ fn fragment(
         // view projection, not the interpolated vertex position.
         let hacked=position_ndc_to_world(frag_coord_to_ndc(vertex_output.position));
         let visibility = parallel_depth_visibility(hacked, vertex_output.world_normal,
-            vertex_output.position.xy, compiled_shadow)*parallel_cloud_shadowing(hacked);
+            vertex_output.position.xy, surface.shadow)*parallel_cloud_shadowing(hacked);
 #else
         var visibility = parallel_depth_visibility(pbr_input.world_position.xyz, vertex_output.world_normal,
-            vertex_output.position.xy, compiled_shadow);
-        if compiled_misc.z == 2u {
+            vertex_output.position.xy, surface.shadow);
+        if surface.misc.z == 2u {
             pbr_input.vegetation_thickness = surface.vegetation.w;
             // BRDF_vegetation: the light proceeds when m_shadow (PCF times
             // cloud shadow) is positive, then irradiance is attenuated by
@@ -647,7 +647,7 @@ fn fragment(
         }
 #endif
         out.color = apply_pbr_lighting_with_shadows(pbr_input,
-            parallel_directional_index(), visibility, visibility, compiled_shadow, indirect);
+            parallel_directional_index(), visibility, visibility, surface.shadow, indirect);
 #ifdef DH2_TRACE_LIGHT_COMPONENT
         // Numerical attribution: the BRDF's N.L and V.N, and the face flag.
         if #{DH2_TRACE_LIGHT_COMPONENT} == 12u && parallel_directional_index() != 0xffffffffu {
@@ -657,7 +657,7 @@ fn fragment(
 #endif
     } else {
         out.color = pbr_input.material.base_color;
-        if compiled_misc.z==6u {
+        if surface.misc.z==6u {
             var compensation=1.0;
             if surface.filling_flags.y==0u {compensation=mix(1.0,1.0/material_exposure[0],surface.filling[10].y);}
             out.color=vec4(out.color.rgb*139.26*view.exposure*compensation,out.color.a);
@@ -669,7 +669,7 @@ fn fragment(
 #ifdef DH2_FOG_VERTEX
     out.color=vec4(material_fog_composite(out.color.rgb,vertex_output.fog_color),out.color.a);
 #else
-    if (compiled_misc.w&8u)!=0u {
+    if (surface.misc.w&8u)!=0u {
         out.color=vec4(material_fog_pixel(out.color.rgb,vertex_output.position,vertex_output.world_position.xyz,surface_tag(vertex_output)),out.color.a);
     }
 #endif

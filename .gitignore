@@ -50,5 +50,5 @@
 **/*.dll
 **/*.dmp
 
-!/assets/shaders/dx12-cache/
-!/assets/shaders/dx12-cache/*.bin
+!/shader_build/
+!/shader_build/**

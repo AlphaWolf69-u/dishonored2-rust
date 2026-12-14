@@ -77,12 +77,7 @@ impl CameraAlphaComposite {
             "\n",
             include_str!("../../../assets/shaders/dh2_camera_alpha_composite.wgsl")
         );
-        let source = if host {
-            let source = source.replace("return vec4(colour,alpha);", "return vec4(colour * alpha_host.x * select(1.0, alpha_adaptation[0].x * alpha_host.y, alpha_host.z != 0.0),alpha);");
-            format!("@group(0) @binding(5) var<uniform> alpha_host:vec4<f32>;\n@group(0) @binding(6) var<storage,read> alpha_adaptation:array<vec4<f32>>;\n{source}")
-        } else {
-            source.to_owned()
-        };
+        let source = super::shader_sources::camera_alpha(source, host);
         let shader = device.create_and_validate_shader_module(ShaderModuleDescriptor {
             label: Some("camera alpha composite"),
             source: ShaderSource::Wgsl(source.into()),

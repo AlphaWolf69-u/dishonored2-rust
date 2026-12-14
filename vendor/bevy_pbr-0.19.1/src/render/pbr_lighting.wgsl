@@ -1,6 +1,7 @@
 #define_import_path bevy_pbr::lighting
 
 #ifdef DH2_SURFACE_ENABLED
+#import dh2_surface::surface
 #import dh2_ward::{WardSurface,WardLight,ward_direct}
 #import dh2_direct::{skin_direct,skin_light_diffuse,hair_direct,glass_light_diffuse}
 #ifdef DH2_EYE
@@ -718,7 +719,7 @@ fn point_light(
         (*light).color_inverse_square_range.rgb,1.0,(*light).surface_parameters.x));
 #endif
 #ifdef DH2_SURFACE_ENABLED
-    if (#{DH2_ALPHA_FLAGS}u & 128u)!=0u {
+    if (surface.misc.w & 128u)!=0u {
         // idLight updater 140881640 publishes the authored specular attenuation.
         let r=ward_direct((*input).direct_surface,WardLight(L,
             rangeAttenuation*half_point_attenuation,(*light).color_inverse_square_range.rgb,1.0,(*light).surface_parameters.x));
@@ -941,7 +942,7 @@ fn directional_light(
     return hair_direct(WardLight(L,1.0,(*light).color.rgb,1.0,(*light).specular_attenuation));
 #endif
 #ifdef DH2_SURFACE_ENABLED
-    if (#{DH2_ALPHA_FLAGS}u & 128u)!=0u {
+    if (surface.misc.w & 128u)!=0u {
         let r=ward_direct((*input).direct_surface,WardLight(L,1.0,(*light).color.rgb,1.0,(*light).specular_attenuation));
         glass_light_diffuse=select(vec3(0.0),r.diffuse,enable_diffuse);
         return glass_light_diffuse+r.specular;

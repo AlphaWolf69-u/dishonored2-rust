@@ -26,16 +26,11 @@ pub(super) struct Movie {
     completed: bool,
     continued: bool,
     reported: bool,
-    mission_summary: String,
 }
 impl Movie {
     pub fn load(screen: (i32, i32), map: &str, generation: u64) -> Result<Self, String> {
         let catalog = super::pause_menu::installed_catalog()?;
-        let edit = crate::gameplay::map_info::find(&catalog, map).or_else(|| {
-            crate::env_present!("DH2_SHADER_PREPARE")
-                .then(|| crate::gameplay::map_info::find_any(&catalog))
-                .flatten()
-        }).ok_or_else(|| format!("no mapinfo for {map}"))?;
+        let edit = crate::gameplay::map_info::find(&catalog, map).ok_or_else(|| format!("no mapinfo for {map}"))?;
         let info = scope(&edit, "m_loadingInfo").ok_or("mapinfo has no loading presentation")?;
         let resource = atom(info, "m_iggyFile")
             .ok_or("loading presentation has no movie")?
@@ -161,7 +156,6 @@ impl Movie {
             completed: false,
             continued: false,
             reported: false,
-            mission_summary,
         })
     }
     pub fn frame(
@@ -169,18 +163,7 @@ impl Movie {
         dt: f64,
         progress: f64,
         ready: bool,
-        shader_compiling: bool,
     ) -> Result<Frame, String> {
-        self.player
-            .set_value(
-                "loadingData.missionSummary",
-                if shader_compiling {
-                    format!("{}\n\nPreparing shaders...", self.mission_summary).into()
-                } else {
-                    self.mission_summary.clone().into()
-                },
-            )
-            .map_err(|error| self.player.describe(&error))?;
         if ready && !self.completed {
             if self.wait {
                 self.player

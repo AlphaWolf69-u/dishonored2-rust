@@ -24,7 +24,7 @@ use crate::{
         dxgi::{factory::DxgiAdapter, result::HResult},
     },
     dx12::{
-        dcomp::DCompLib, device_creation::DeviceFactory, shader_compilation, FeatureLevel,
+        dcomp::DCompLib, device_creation::DeviceFactory, FeatureLevel,
         ShaderModel, SurfaceTarget,
     },
 };
@@ -69,7 +69,6 @@ impl super::Adapter {
         dcomp_lib: &Arc<DCompLib>,
         instance_flags: wgt::InstanceFlags,
         memory_budget_thresholds: wgt::MemoryBudgetThresholds,
-        compiler_container: Arc<shader_compilation::CompilerContainer>,
         backend_options: wgt::Dx12BackendOptions,
         telemetry: Option<crate::Telemetry>,
     ) -> Option<crate::ExposedAdapter<super::Api>> {
@@ -387,53 +386,15 @@ impl super::Adapter {
             }
         };
 
-        let wgt_shader_model = backend_options
-            .force_shader_model
-            .get()
-            .or(compiler_container.max_shader_model());
-
-        let shader_model = if let Some(max_shader_model) = wgt_shader_model {
-            let max_dxc_shader_model = match max_shader_model {
-                wgt::DxcShaderModel::V6_0 => ShaderModel::_6_0,
-                wgt::DxcShaderModel::V6_1 => ShaderModel::_6_1,
-                wgt::DxcShaderModel::V6_2 => ShaderModel::_6_2,
-                wgt::DxcShaderModel::V6_3 => ShaderModel::_6_3,
-                wgt::DxcShaderModel::V6_4 => ShaderModel::_6_4,
-                wgt::DxcShaderModel::V6_5 => ShaderModel::_6_5,
-                wgt::DxcShaderModel::V6_6 => ShaderModel::_6_6,
-                wgt::DxcShaderModel::V6_7 => ShaderModel::_6_7,
-                wgt::DxcShaderModel::V6_8 => ShaderModel::_6_8,
-                wgt::DxcShaderModel::V6_9 => ShaderModel::_6_9,
-            };
-
-            let shader_model = max_device_shader_model.min(max_dxc_shader_model);
-
-            match shader_model {
-                ShaderModel::_5_1 => {
-                    if let Some(telemetry) = telemetry {
-                        (telemetry.d3d12_expose_adapter)(
-                            &desc,
-                            driver_version,
-                            crate::D3D12ExposeAdapterResult::ShaderModel6Requirement,
-                        );
-                    }
-                    // don't expose this adapter if it doesn't support DXIL
-                    return None;
-                }
-                ShaderModel::_6_0 => naga::back::hlsl::ShaderModel::V6_0,
-                ShaderModel::_6_1 => naga::back::hlsl::ShaderModel::V6_1,
-                ShaderModel::_6_2 => naga::back::hlsl::ShaderModel::V6_2,
-                ShaderModel::_6_3 => naga::back::hlsl::ShaderModel::V6_3,
-                ShaderModel::_6_4 => naga::back::hlsl::ShaderModel::V6_4,
-                ShaderModel::_6_5 => naga::back::hlsl::ShaderModel::V6_5,
-                ShaderModel::_6_6 => naga::back::hlsl::ShaderModel::V6_6,
-                ShaderModel::_6_7 => naga::back::hlsl::ShaderModel::V6_7,
-                ShaderModel::_6_8 => naga::back::hlsl::ShaderModel::V6_8,
-                ShaderModel::_6_9 => naga::back::hlsl::ShaderModel::V6_9,
+        // The game embeds a single portable DXIL profile. Device capabilities
+        // above that baseline must not change shader lowering or the lookup key.
+        if max_device_shader_model < ShaderModel::_6_0 {
+            if let Some(telemetry) = telemetry {
+                (telemetry.d3d12_expose_adapter)(&desc, driver_version, crate::D3D12ExposeAdapterResult::ShaderModel6Requirement);
             }
-        } else {
-            naga::back::hlsl::ShaderModel::V5_1
-        };
+            return None;
+        }
+        let shader_model = naga::back::hlsl::ShaderModel::V6_0;
         let private_caps = super::PrivateCapabilities {
             instance_flags,
             workarounds,
@@ -859,7 +820,6 @@ impl super::Adapter {
                 private_caps,
                 presentation_timer,
                 memory_budget_thresholds,
-                compiler_container,
                 options: backend_options,
             },
             info,
@@ -1058,7 +1018,6 @@ impl crate::Adapter for super::Adapter {
             &self.library,
             &self.dcomp_lib,
             self.memory_budget_thresholds,
-            self.compiler_container.clone(),
             self.options.clone(),
         )?;
         Ok(crate::OpenDevice {

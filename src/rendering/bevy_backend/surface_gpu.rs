@@ -120,76 +120,34 @@ pub struct SurfaceUniform {
     pub eye: [Vec4; 6],
 }
 
-/// Material compile switches in the installed arkDefault/arkDefaultHelpers
-/// HLSL are #if parameters, not per-fragment uniform branches. Values must
-/// participate in the pipeline cache key; image handles and tints must not.
+/// Keep only choices that affect pipeline state, interfaces or program selection.
+/// Layer, lighting and texture switches are already in the GPU surface record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SurfaceKey(pub [u32; 17]);
-
+pub struct SurfaceKey {
+    pub program: u32,
+    pub alpha_test: bool,
+    pub vertex_fog: bool,
+    pub far_depth: bool,
+    pub particle_instances: bool,
+}
 impl SurfaceKey {
-    /// arkDefault's Z program returns without sampling when alphaTest is off.
-    /// arkVegetation's Z VS still runs AnimateVegetation from its material's
-    /// wind records; procedural liquid/sky and unsupported programs also keep
-    /// their material path.
     pub fn depth_needs_material(self) -> bool {
-        // Direct-instanced particle surfaces read their instance transforms.
-        self.0[6] != 1 || self.0[7] & 1 != 0 || self.0[16] != 0
+        self.program != 1 || self.alpha_test || self.particle_instances
     }
-
-    /// The Z shader reads only the program/alpha switches. Keep procedural
-    /// filling and projected-far controls as well; lighting/layers are absent
-    /// from arkDefault's ClipZorShadowPass branch and dh2_probe_prepass.wgsl.
     pub fn depth_prepass(self) -> Self {
-        let mut depth = [0; 17];
-        for index in [6, 7, 14, 15, 16] {
-            depth[index] = self.0[index];
-        }
-        // Colour-only fog routes never enter ClipZorShadowPass.
-        depth[7] &= 7;
-        Self(depth)
+        Self { vertex_fog: false, ..self }
     }
-    pub const NAMES: [&'static str; 17] = [
-        "DH2_EXTRA_LAYERS",
-        "DH2_HAS_GLOSS",
-        "DH2_GLOSS_ALPHA",
-        "DH2_HAS_METALLIC",
-        "DH2_HAS_BUMP",
-        "DH2_VERTEX_COLOR_MULTIPLY",
-        "DH2_SURFACE_ENABLED",
-        "DH2_ALPHA_FLAGS",
-        "DH2_HAS_OCCLUSION",
-        "DH2_SHADOW_ROUTE",
-        "DH2_SHADOW_OFFSET_FLAGS",
-        "DH2_SHADOW_FILTER",
-        "DH2_SHADOW_LIGHT_QUALITY",
-        "DH2_HAS_SPECULAR",
-        "DH2_FILLING_FLAGS",
-        "DH2_PROJECT_FAR",
-        "DH2_PARTICLE_INSTANCE_KEY",
-    ];
 }
 
 impl From<&SurfaceUniform> for SurfaceKey {
     fn from(surface: &SurfaceUniform) -> Self {
-        Self([
-            surface.flags.x,
-            surface.flags.y,
-            surface.flags.z,
-            surface.flags.w,
-            surface.misc.x,
-            surface.misc.y,
-            surface.misc.z,
-            surface.misc.w,
-            u32::from(surface.alpha.y != 0.0),
-            surface.shadow.x,
-            surface.shadow.y,
-            surface.shadow.z,
-            surface.shadow.w,
-            surface.specular_reuse.w,
-            surface.filling_flags.x,
-            u32::from(surface.misc.z == 7 || (surface.misc.z == 8 && surface.sky[4].x != 0.0)),
-            surface.particle_instances.x,
-        ])
+        Self {
+            program: surface.misc.z,
+            alpha_test: surface.misc.w & 1 != 0,
+            vertex_fog: surface.misc.w & 24 == 24,
+            far_depth: surface.misc.z == 7 || (surface.misc.z == 8 && surface.sky[4].x != 0.0),
+            particle_instances: surface.particle_instances.x != 0,
+        }
     }
 }
 

@@ -42,7 +42,7 @@ pub struct DistortionPasses {
     resolve: RenderPipeline,
     resolve_uniform: [Buffer; 2],
     resolve_binding: Option<([TextureViewId; 2], [BindGroup; 2])>,
-    fullscreen: Option<FullscreenDistortion>,
+    fullscreen: FullscreenDistortion,
     pub(super) dark_vision: Option<super::dark_vision_wave::DarkVisionWave>,
 }
 pub(in crate::rendering::bevy_backend) fn pipeline(
@@ -91,20 +91,6 @@ pub(in crate::rendering::bevy_backend) fn pipeline(
     Ok(pipeline)
 }
 impl DistortionPasses {
-    pub(super) fn prepare_loading_pipelines(
-        &mut self,
-        device: &RenderDevice,
-        sources: &ScreenEffectSources,
-    ) -> Result<(), String> {
-        if self.fullscreen.is_none() {
-            self.fullscreen = Some(FullscreenDistortion::new(
-                device,
-                &sources.fullscreen_state,
-            )?);
-        }
-        Ok(())
-    }
-
     #[expect(
         dead_code,
         reason = "The clamp sampler remains part of the native post-process pass API."
@@ -328,7 +314,7 @@ impl DistortionPasses {
             resolve,
             resolve_uniform,
             resolve_binding: None,
-            fullscreen: None,
+            fullscreen: FullscreenDistortion::new(device, &sources.fullscreen_state)?,
             dark_vision: None,
         })
     }
@@ -433,13 +419,7 @@ impl DistortionPasses {
         }
         let draw_fullscreen = fullscreen.is_some_and(FullscreenInputs::active);
         if draw_fullscreen {
-            if self.fullscreen.is_none() {
-                self.fullscreen = Some(FullscreenDistortion::new(
-                    device,
-                    &sources.fullscreen_state,
-                )?);
-            }
-            self.fullscreen.as_mut().unwrap().prepare(
+            self.fullscreen.prepare(
                 device,
                 queue,
                 fullscreen.unwrap(),
@@ -490,7 +470,7 @@ impl DistortionPasses {
             if stage == crate::assets::fx::screen_quad::ScreenQuadStage::MotionVectorEnd
                 && draw_fullscreen
             {
-                let fullscreen = self.fullscreen.as_ref().unwrap();
+                let fullscreen = &self.fullscreen;
                 pass.set_pipeline(&fullscreen.pipeline);
                 pass.set_bind_group(0, &fullscreen.binding.as_ref().unwrap().1, &[]);
                 pass.draw(0..3, 0..1);

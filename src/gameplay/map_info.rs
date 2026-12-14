@@ -233,27 +233,6 @@ pub fn find(catalog: &Catalog, map: &str) -> Option<Arc<Fields>> {
     result
 }
 
-/// Return one valid installed declaration for tooling that needs to exercise
-/// renderer assets without a matching mission presentation.
-pub fn find_any(catalog: &Catalog) -> Option<Arc<Fields>> {
-    let path = catalog
-        .paths_containing("generated/decls/mapinfo/")
-        .into_iter()
-        .next()?;
-    let name = path
-        .strip_prefix("generated/decls/mapinfo/")?
-        .strip_suffix(".decl")?;
-    let bytes = catalog.read(&path).ok().flatten()?;
-    let mut read = |requested: &str| {
-        if requested == path {
-            Some(bytes.clone())
-        } else {
-            catalog.read(requested).ok().flatten()
-        }
-    };
-    read_edit(&mut read, "mapinfo", name).ok().map(Arc::new)
-}
-
 /// The loaded map's loading info, looked up once per map (the game holds
 /// the decl as `m_mapInfo` from the map load).
 pub fn current_loading_info(catalog: &Catalog) -> Option<LoadingInfo> {

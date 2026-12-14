@@ -820,16 +820,12 @@ fn acquire(world: &mut World) {
     }
     state.tick += world.resource::<Time<Real>>().delta_secs_f64();
     if state.movie.is_some() && state.tick >= 1.0 / 30.0 {
-        let shader_compiling = world
-            .get_resource::<bevy::render::render_resource::PipelineCache>()
-            .is_some_and(|pipelines| pipelines.waiting_pipelines().count() != 0);
         world
             .non_send::<super::pause_menu::PauseMenu>()
             .tick_loading(
                 state.tick,
                 crate::loading::progress(),
                 state.published && crate::loading::ready(),
-                shader_compiling,
             );
         state.tick = 0.0;
     }
@@ -1412,12 +1408,6 @@ fn gpu_ready(
         eprintln!("LOAD pipeline inventory: {}", pipelines.pipelines().count());
     }
     state.0.store(2, Ordering::Release);
-    // The loading gate is complete. The backend refuses any later cache miss
-    // instead of invoking DXC or FXC during gameplay.
-    // SAFETY: the phase is published after all required pipelines report ready.
-    unsafe {
-        std::env::set_var("DH2_SHADER_LOADING_COMPLETE", "1");
-    }
     crate::loading::complete(GPU_GATE);
 }
 

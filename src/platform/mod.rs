@@ -10,8 +10,6 @@ pub mod frame_profile;
 pub mod game_folder;
 pub mod game_settings;
 pub mod home;
-#[cfg(all(feature = "game", target_os = "windows"))]
-pub mod host_graphics;
 pub mod local_time;
 pub mod opt_scope;
 pub mod process_memory;

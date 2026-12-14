@@ -83,7 +83,6 @@ mod device_creation;
 mod instance;
 mod pipeline_desc;
 mod sampler;
-mod shader_compilation;
 mod suballocation;
 mod types;
 mod view;
@@ -527,7 +526,6 @@ pub struct Instance {
     _lib_dxgi: DxgiLib,
     flags: wgt::InstanceFlags,
     memory_budget_thresholds: wgt::MemoryBudgetThresholds,
-    compiler_container: Arc<shader_compilation::CompilerContainer>,
     options: wgt::Dx12BackendOptions,
     telemetry: Option<crate::Telemetry>,
 }
@@ -695,7 +693,6 @@ pub struct Adapter {
     private_caps: PrivateCapabilities,
     presentation_timer: auxil::dxgi::time::PresentationTimer,
     memory_budget_thresholds: wgt::MemoryBudgetThresholds,
-    compiler_container: Arc<shader_compilation::CompilerContainer>,
     options: wgt::Dx12BackendOptions,
 }
 
@@ -770,13 +767,9 @@ pub struct Device {
     render_doc: auxil::renderdoc::RenderDoc,
     null_rtv_handle: descriptor::Handle,
     mem_allocator: Allocator,
-    shader_cache: Mutex<ShaderCache>,
     // Host backend: immutable sampler-index sequences share one allocation.
     // Weak lookup; GPU-retired bind groups retain the actual resource leases.
     sampler_index_buffers: Mutex<HashMap<Vec<sampler::SamplerIndex>, alloc::sync::Weak<SamplerIndexBuffer>>>,
-    // Cached IDxcBlob/ID3DBlob values must release before the compiler DLL.
-    // Temporary compiled blobs only exist under a live Device borrow.
-    compiler_container: Arc<shader_compilation::CompilerContainer>,
     counters: Arc<wgt::HalCounters>,
     // Rust drops fields in declaration order. Allocator heaps, shader objects
     // and all other COM owners must release before their runtime is unloaded.
@@ -1206,55 +1199,21 @@ impl crate::DynPipelineLayout for PipelineLayout {}
 #[derive(Debug)]
 pub struct ShaderModule {
     source: ShaderModuleSource,
-    raw_name: Option<alloc::ffi::CString>,
     runtime_checks: wgt::ShaderRuntimeChecks,
 }
 
 impl crate::DynShaderModule for ShaderModule {}
 
-#[derive(Default)]
-pub struct ShaderCache {
-    nr_of_shaders_compiled: u32,
-    entries: HashMap<ShaderCacheKey, ShaderCacheValue>,
-}
+mod library;
+pub use library::install_shaders;
 
-#[derive(PartialEq, Eq, Hash)]
-pub(super) struct ShaderCacheKey {
-    source: String,
-    entry_point: String,
-    stage: naga::ShaderStage,
-    shader_model: naga::back::hlsl::ShaderModel,
-}
-
-pub(super) struct ShaderCacheValue {
-    /// This is the value of [`ShaderCache::nr_of_shaders_compiled`]
-    /// at the time the cache entry was last used.
-    last_used: u32,
-    shader: CompiledShader,
-}
-
-#[derive(Clone)]
-pub(super) enum CompiledShader {
-    Dxc(Direct3D::Dxc::IDxcBlob),
-    Fxc(Direct3D::ID3DBlob),
-    Precompiled(Vec<u8>),
-}
+pub(super) struct CompiledShader(alloc::borrow::Cow<'static, [u8]>);
 
 impl CompiledShader {
     fn create_native_shader(&self) -> Direct3D12::D3D12_SHADER_BYTECODE {
-        match self {
-            CompiledShader::Dxc(shader) => Direct3D12::D3D12_SHADER_BYTECODE {
-                pShaderBytecode: unsafe { shader.GetBufferPointer() },
-                BytecodeLength: unsafe { shader.GetBufferSize() },
-            },
-            CompiledShader::Fxc(shader) => Direct3D12::D3D12_SHADER_BYTECODE {
-                pShaderBytecode: unsafe { shader.GetBufferPointer() },
-                BytecodeLength: unsafe { shader.GetBufferSize() },
-            },
-            CompiledShader::Precompiled(shader) => Direct3D12::D3D12_SHADER_BYTECODE {
-                pShaderBytecode: shader.as_ptr().cast(),
-                BytecodeLength: shader.len(),
-            },
+        Direct3D12::D3D12_SHADER_BYTECODE {
+            pShaderBytecode: self.0.as_ptr().cast(),
+            BytecodeLength: self.0.len(),
         }
     }
 }

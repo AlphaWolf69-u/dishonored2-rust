@@ -121,7 +121,6 @@ impl ScreenEffects {
             .int("r_skipDistortionSurfaces")
             .unwrap_or(0)
             != 0
-            && std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some()
         {
             return Ok(());
         }
@@ -134,7 +133,7 @@ impl ScreenEffects {
                     ScreenQuadStage::MotionVectorBegin | ScreenQuadStage::MotionVectorEnd
                 )
             });
-        if no_effects && std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_some() {
+        if no_effects && self.gpu.is_some() {
             return Ok(());
         }
         let config = ScreenConfig {
@@ -164,13 +163,6 @@ impl ScreenEffects {
             ));
         }
         if no_effects {
-            if std::env::var_os("DH2_SHADER_LOADING_COMPLETE").is_none() {
-                self.gpu
-                    .as_mut()
-                    .expect("screen effect GPU state was just initialized")
-                    .1
-                    .prepare_loading_pipelines(device, sources)?;
-            }
             return Ok(());
         }
         let (_, passes, hdr) = self.gpu.as_mut().unwrap();

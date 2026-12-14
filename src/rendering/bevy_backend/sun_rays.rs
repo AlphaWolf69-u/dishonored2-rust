@@ -11,7 +11,7 @@ use super::{
     coarse_depth::DepthPyramid,
     fog::{FogFrame, FogParameters, FogView},
     fog_rays::{FogRayPipelines, FogRayUniform},
-    fog_sun_mask::{FogSunMaskPipelines, FogSunMaskUniform, FogSunProgram},
+    fog_sun_mask::{FogSunMaskPipelines, FogSunMaskUniform},
     fog_targets::{FogAttachment, FogExtents},
 };
 
@@ -22,6 +22,7 @@ pub struct SunRays {
     extent: FogExtents,
     state: crate::render_state::RenderState,
     depth_source: TextureId,
+    depth_scale: Vec2,
     depth: DepthPyramid,
     linear: TextureView,
     stencil: TextureView,
@@ -57,10 +58,10 @@ impl SunRays {
         projection: crate::rendering::fog::rays::RayProjection,
     ) -> Result<Self, String> {
         let depth = DepthPyramid::new(device, programs, &alpha.full)?;
-        let scale = [
+        let depth_scale = Vec2::new(
             extent.full.x as f32 * 0.5 / depth.texture().width() as f32,
             extent.full.y as f32 * 0.5 / depth.texture().height() as f32,
-        ];
+        );
         let linear = depth.texture().create_view(&TextureViewDescriptor {
             mip_level_count: Some(1),
             ..default()
@@ -75,6 +76,7 @@ impl SunRays {
             extent,
             state,
             depth_source: alpha.full.id(),
+            depth_scale,
             depth,
             linear,
             stencil,
@@ -90,18 +92,15 @@ impl SunRays {
                 mask_extent,
                 TextureFormat::R8Unorm,
             ),
-            masks: FogSunMaskPipelines::with_depth_scale(
-                device,
-                &FogSunProgram::new(device),
-                scale,
-            ),
-            rays: FogRayPipelines::with_sampled_stencil(device, state, scale)?,
+            masks: FogSunMaskPipelines::new(device),
+            rays: FogRayPipelines::with_sampled_stencil(device, state)?,
             sun: UniformBuffer::from(FogSunMaskUniform::new(
                 frame.rays,
                 projection,
                 view,
                 Mat4::from_cols(Vec4::X, Vec4::Z, -Vec4::Y, Vec4::W) * view.world_from_view,
                 extent.world,
+                depth_scale,
             )),
             world: UniformBuffer::from(frame.parameters),
             radial: [default(), default()],
@@ -154,6 +153,7 @@ impl SunRays {
             view,
             game_from_view,
             self.extent.world,
+            self.depth_scale,
         ));
         self.world.set(frame.parameters);
         self.sun.write_buffer(device, queue);
@@ -165,7 +165,7 @@ impl SunRays {
                 self.visibility.texture.height(),
             ),
         ]) {
-            uniform.set(FogRayUniform::new(frame.rays, projection, extent));
+            uniform.set(FogRayUniform::new(frame.rays, projection, extent, self.depth_scale));
             uniform.write_buffer(device, queue);
         }
         self.scattering = frame.rays.add_scattering;
