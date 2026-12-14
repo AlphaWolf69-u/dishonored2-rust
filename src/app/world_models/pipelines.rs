@@ -18,7 +18,10 @@ use bevy::{
 };
 
 use super::*;
-use crate::rendering::bevy_backend::water_scene::WaterSceneFrame;
+use crate::rendering::bevy_backend::{
+    pipeline_preparation::{draw_state, DrawState},
+    water_scene::WaterSceneFrame,
+};
 
 #[derive(Clone)]
 pub(in crate::app) struct Surface {
@@ -247,20 +250,6 @@ pub(super) fn acknowledge(world: &mut World) {
     });
 }
 
-fn ready(world: &World, id: CachedRenderPipelineId) -> Result<bool, String> {
-    match world
-        .resource::<PipelineCache>()
-        .get_render_pipeline_state(id)
-    {
-        CachedPipelineState::Ok(_) => Ok(true),
-        CachedPipelineState::Err(
-            bevy::shader::ShaderCacheError::ShaderNotLoaded(_)
-            | bevy::shader::ShaderCacheError::ShaderImportNotYetAvailable,
-        ) => Ok(false),
-        CachedPipelineState::Err(error) => Err(format!("world model pipeline {id:?}: {error}")),
-        _ => Ok(false),
-    }
-}
 fn prepare(
     world: &mut World,
     item: &mut Work,
@@ -326,7 +315,7 @@ fn prepare(
         item.base = ids;
     }
     for &id in &item.base {
-        if !ready(world, id)? {
+        if draw_state(world.resource::<PipelineCache>(), id) == DrawState::Pending {
             return Ok(false);
         }
     }
@@ -340,6 +329,10 @@ fn prepare(
         //must never be cloned into an Alpha colour/depth descriptor.
         let mut derived = Vec::new();
         for &id in &item.base[..item.main_count] {
+            if draw_state(world.resource::<PipelineCache>(), id) == DrawState::Failed {
+                // A failed base cannot supply any derivative draw descriptors.
+                continue;
+            }
             let result =
                 world.resource_scope(
                     |world,
@@ -365,7 +358,7 @@ fn prepare(
         item.alpha_queued = true;
         //The SAME canonical IDs now include every actual enabled pass.
         for &id in &item.base {
-            if !ready(world, id)? {
+            if draw_state(world.resource::<PipelineCache>(), id) == DrawState::Pending {
                 return Ok(false);
             }
         }

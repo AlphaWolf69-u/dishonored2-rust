@@ -20,7 +20,11 @@ use bevy::{
 
 use super::*;
 use crate::rendering::{
-    bevy_backend::{asset_preparation::AssetWrite, water_scene::WaterSceneFrame},
+    bevy_backend::{
+        asset_preparation::AssetWrite,
+        pipeline_preparation::{draw_state, DrawState},
+        water_scene::WaterSceneFrame,
+    },
     decals::material::ProjectionKind,
 };
 
@@ -345,26 +349,10 @@ fn acknowledge(world: &mut World) {
                     };
                     pending.work[index].ids = ids;
                 }
-                let mut ready = true;
-                for &id in &pending.work[index].ids {
-                    match world
-                        .resource::<PipelineCache>()
-                        .get_render_pipeline_state(id)
-                    {
-                        CachedPipelineState::Ok(_) => (),
-                        CachedPipelineState::Err(
-                            bevy::shader::ShaderCacheError::ShaderNotLoaded(_)
-                            | bevy::shader::ShaderCacheError::ShaderImportNotYetAvailable,
-                        ) => ready = false,
-                        CachedPipelineState::Err(error) => {
-                            return Err(format!("selected decal pipeline {id:?}: {error}"))
-                        }
-                        _ => ready = false,
-                    }
-                }
-                if ready {
-                    pending.work[index].ready = true;
-                }
+                let work = &mut pending.work[index];
+                work.ready = work.ids.iter().all(|&id| {
+                    draw_state(world.resource::<PipelineCache>(), id) != DrawState::Pending
+                });
             }
             if pending.captured.load(Ordering::Acquire)
                 && pending.work.iter().all(|work| work.ready)

@@ -15,7 +15,12 @@ use bevy::{
 };
 use hashbrown::{HashMap, HashSet};
 
-use super::{fog_scene::FogGpu, fog_targets::FogAttachment, water_scene::WaterSceneFrame};
+use super::{
+    fog_scene::FogGpu,
+    fog_targets::FogAttachment,
+    pipeline_preparation::{draw_state, DrawState},
+    water_scene::WaterSceneFrame,
+};
 
 const SHADER: Handle<Shader> = bevy::asset::uuid_handle!("e3a49cd7-5e51-4226-a2b9-d0a1084c1481");
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -477,11 +482,11 @@ fn prepare(
                                         ));
                                     }
                                 } else {
-                                    pending = true;
+                                    pending |= draw_state(&cache, pipeline) == DrawState::Pending;
                                 }
                             }
                         } else {
-                            pending = true;
+                            pending |= draw_state(&cache, item.pipeline) == DrawState::Pending;
                         }
                     }
                 }
@@ -499,30 +504,27 @@ fn prepare(
                     .0
                     .get(&item.entity.1)
                     .is_some_and(|surface| surface.hair);
-                if is_hair {
-                    for kind in 0..2u8 {
-                        let Some(pipeline) =
-                            gpu.prepare_hair_pipeline(&cache, item.pipeline, kind)?
-                        else {
-                            pending = true;
-                            break;
-                        };
-                        if cache.get_render_pipeline(pipeline).is_none() {
-                            pending = true;
-                            continue;
+                if is_hair && draw_state(&cache, item.pipeline) == DrawState::Available {
+                    // Both passes are needed. Keep this batch in the normal
+                    // transparent phase if either pipeline is unavailable.
+                    let lit = gpu.prepare_hair_pipeline(&cache, item.pipeline, 0)?;
+                    let oit = gpu.prepare_hair_pipeline(&cache, item.pipeline, 1)?;
+                    if let (Some(lit), Some(oit)) = (lit, oit) {
+                        if [lit, oit]
+                            .into_iter()
+                            .all(|id| draw_state(&cache, id) == DrawState::Available)
+                        {
+                            for member in index..(index + count).min(source.items.len()) {
+                                hair[0].add_retained(copy_item(&source.items[member], lit));
+                                hair[1].add_retained(copy_item(&source.items[member], oit));
+                                hair_members.insert(member);
+                            }
                         }
-                        for member in index..(index + count).min(source.items.len()) {
-                            hair[kind as usize]
-                                .add_retained(copy_item(&source.items[member], pipeline));
-                        }
-                    }
-                    for member in index..(index + count).min(source.items.len()) {
-                        hair_members.insert(member);
                     }
                 }
                 index += count;
             }
-            if !hair_members.is_empty() && !pending {
+            if !hair_members.is_empty() {
                 let extent = UVec2::new(
                     target.main_texture().width(),
                     target.main_texture().height(),
@@ -612,8 +614,8 @@ fn prepare(
                         format,
                         depth_format,
                     )?;
-                    // A compiling pipeline keeps its surfaces out of both paths
-                    // for that frame, as the ordinary pipelines do.
+                    // Leave the ordinary batch intact until the replacement
+                    // pipeline is available. A failed derivative stays local.
                     if let Some(pipeline) =
                         pipeline.filter(|id| cache.get_render_pipeline(*id).is_some())
                     {
@@ -621,8 +623,8 @@ fn prepare(
                             lit[usize::from(!route.accumulate)]
                                 .add_retained(copy_item(&source.items[member], pipeline));
                         }
+                        lit_members.extend(members);
                     }
-                    lit_members.extend(members);
                 }
                 index += count;
             }
@@ -637,8 +639,6 @@ fn prepare(
                 // The transparent phase is retained across frames: its items
                 // stay queued, and this frame's batches of the rerouted
                 // surfaces are emptied so the ordinary pass skips them.
-                // Pending pipelines keep them out of both paths for that
-                // frame, as the ordinary pipelines do while compiling.
                 if let Some(phase) = phases.get_mut(&view.retained_view_entity) {
                     for (position, item) in phase.items.values_mut().enumerate() {
                         if hair_members.contains(&position) || lit_members.contains(&position) {

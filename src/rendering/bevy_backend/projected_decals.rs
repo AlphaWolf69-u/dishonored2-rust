@@ -175,18 +175,11 @@ fn acknowledge_dynamic_proxies(
             continue;
         }
         let mut failed = false;
+        use super::pipeline_preparation::{draw_state, DrawState};
         let mut pipeline_ready = |id| {
-            match pipelines.get_render_pipeline_state(id) {
-                CachedPipelineState::Ok(_) => return true,
-                CachedPipelineState::Err(bevy::shader::ShaderCacheError::ProcessShaderError(_))
-                | CachedPipelineState::Err(bevy::shader::ShaderCacheError::CreateShaderModule(_)) =>
-                {
-                    bevy::log::warn!("Runtime FX proxy pipeline {id:?} failed to compile");
-                    failed = true;
-                }
-                _ => {}
-            }
-            false
+            let state = draw_state(&pipelines, id);
+            failed |= state == DrawState::Failed;
+            state == DrawState::Available
         };
         let oit = !batch.alpha.is_empty()
             && crate::platform::console::shared()

@@ -122,6 +122,14 @@ the counts at scene readiness. Setting `DH2_DEBUG_SHADER_MISS_DIR` to an
 existing directory writes only the failing HLSL for diagnosis. The build
 never reads that directory.
 
+On Windows the Bevy queue checks each pipeline immediately for validation
+and internal errors before publishing its handle. A failed queued pipeline
+stays unavailable and its draw is skipped. Alpha and hair batches stay in
+the ordinary transparent pass until the replacement passes are ready.
+Device loss and memory exhaustion still reach the device error handler.
+Immediate wgpu pipelines outside Bevy's queue use the device error handler
+directly.
+
 ## Level loading
 
 `app::loading_screen` coordinates bootstrap, map acquisition, the loading movie

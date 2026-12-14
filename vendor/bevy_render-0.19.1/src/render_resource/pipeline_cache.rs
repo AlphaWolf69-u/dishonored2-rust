@@ -129,6 +129,34 @@ impl LayoutCache {
     }
 }
 
+// Do not publish wgpu's invalid placeholder as an available pipeline. On
+// native wgpu, creation errors belong to this thread and pop immediately.
+// Leaving them uncaptured would stop every view on the next extract.
+// Keep device loss and memory exhaustion on the device-wide error path.
+fn create_checked_pipeline<T>(
+    device: &RenderDevice,
+    create: impl FnOnce() -> T,
+) -> Result<T, ShaderCacheError> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = device;
+        Ok(create())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let device = device.wgpu_device();
+        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let pipeline = create();
+        let invalid = bevy_tasks::futures::now_or_never(validation.pop()).flatten();
+        let failed = bevy_tasks::futures::now_or_never(internal.pop()).flatten();
+        if let Some(error) = invalid.or(failed) {
+            return Err(ShaderCacheError::CreateShaderModule(error.to_string()));
+        }
+        Ok(pipeline)
+    }
+}
+
 fn load_module(
     render_device: &RenderDevice,
     shader_source: ShaderCacheSource,
@@ -591,7 +619,7 @@ impl PipelineCache {
                 };
 
                 let started = fx_pipeline_timing();
-                let pipeline = device.create_render_pipeline(&descriptor);
+                let pipeline = create_checked_pipeline(&device, || device.create_render_pipeline(&descriptor))?;
                 fx_pipeline_report(started, "async_create_render_pipeline", (id, descriptor.label));
                 Ok(Pipeline::RenderPipeline(pipeline))
             },
@@ -650,7 +678,7 @@ impl PipelineCache {
                 };
 
                 Ok(Pipeline::ComputePipeline(
-                    device.create_compute_pipeline(&descriptor),
+                    create_checked_pipeline(&device, || device.create_compute_pipeline(&descriptor))?,
                 ))
             },
             self.synchronous_pipeline_compilation,
@@ -728,7 +756,7 @@ impl PipelineCache {
                     return;
                 }
                 ShaderCacheError::CreateShaderModule(description) => {
-                    error!("failed to create shader module: {}", description);
+                    error!("pipeline {id} unavailable: {description}");
                     return;
                 }
             },
