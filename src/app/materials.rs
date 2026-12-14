@@ -431,7 +431,9 @@ pub(super) fn depth_prepass_material_keys() -> bevy::pbr::DepthPrepassMaterialKe
     // arkHair keeps its zPrePass slot (finalize_material_programs clears
     // nothing for hairType) and draws in the opaque depth prepass at
     // r_hairAlphaTestOpaque (original menu capture events 691-763).
-    keys.register_blended_prepass::<super::ProbeMaterial>(|key| key.extension.surface.program == Program::Hair);
+    keys.register_blended_prepass::<super::ProbeMaterial>(|key| {
+        matches!(key.extension.surface.program, Program::Hair)
+    });
     keys
 }
 
