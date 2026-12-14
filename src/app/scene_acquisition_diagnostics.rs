@@ -1060,17 +1060,7 @@ fn scene_host(first_host: bool) -> App {
             ..default()
         })
         .set(bevy::render::RenderPlugin {
-            render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(
-                bevy::render::settings::WgpuSettings {
-                    backends: cfg!(target_os = "windows")
-                        .then_some(bevy::render::settings::Backends::DX12),
-                    features: bevy::render::settings::WgpuSettings::default().features
-                        | bevy::render::settings::WgpuFeatures::DEPTH32FLOAT_STENCIL8
-                        | bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC
-                        | bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC_SLICED_3D,
-                    ..default()
-                },
-            )),
+            render_creation: super::launch::render_creation(),
             ..default()
         })
         .disable::<bevy::audio::AudioPlugin>()

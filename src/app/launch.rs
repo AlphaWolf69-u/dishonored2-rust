@@ -124,6 +124,43 @@ pub(super) fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Every adapter, including a standalone scene audit, needs the same
+/// feature set and embedded shader library before wgpu creates a device.
+pub(super) fn render_creation() -> bevy::render::settings::RenderCreation {
+    #[cfg(target_os = "windows")]
+    {
+        let count = wgpu_hal::dx12::install_shaders(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/shaders.dxil"
+        )));
+        crate::platform::client_diagnostics::record(&format!("Embedded D3D12 library ready ({count} shaders, offline compilation only)"));
+    }
+    let mut graphics = bevy::render::settings::WgpuSettings::default();
+    // bevy_backend: debug builds otherwise inherit wgpu's debugging flags, which
+    // enable the D3D12 debug layer and validate every command at encoder finish.
+    // Use the release flags in every profile; WGPU_VALIDATION=1 / WGPU_DEBUG=1
+    // still opt in for validation sessions.
+    graphics.instance_flags =
+        bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL.with_env();
+    #[cfg(target_os = "windows")]
+    {
+        graphics.backends = Some(bevy::render::settings::Backends::DX12);
+    }
+    graphics.features |= bevy::render::settings::WgpuFeatures::DEPTH_CLIP_CONTROL
+        | bevy::render::settings::WgpuFeatures::DEPTH32FLOAT_STENCIL8
+        | bevy::render::settings::WgpuFeatures::FLOAT32_FILTERABLE;
+    graphics.features |= bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC
+        | bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC_SLICED_3D;
+    // Direct-instanced particle surfaces pass {mesh_index, first} as immediates.
+    graphics.features |= bevy::render::settings::WgpuFeatures::IMMEDIATES;
+    let mut limits = graphics.limits.clone();
+    limits.max_immediate_size = limits
+        .max_immediate_size
+        .max(crate::rendering::bevy_backend::particle_meshes::IMMEDIATE_SIZE);
+    graphics.limits = limits;
+    bevy::render::settings::RenderCreation::Automatic(Box::new(graphics))
+}
+
 /// One production builder for the visible client and windowless observations.
 /// Host selection changes only presentation/input plumbing, never game systems.
 pub(super) fn build(
@@ -154,14 +191,6 @@ pub(super) fn build(
         level.world, level.entities, level.tome, level.physics
     );
     let mut app = App::new();
-    #[cfg(target_os = "windows")]
-    {
-        let count = wgpu_hal::dx12::install_shaders(include_bytes!(concat!(
-            env!("OUT_DIR"),
-            "/shaders.dxil"
-        )));
-        crate::platform::client_diagnostics::record(&format!("Embedded D3D12 library ready ({count} shaders, offline compilation only)"));
-    }
     let compute_threads = env::var("DH2_COMPUTE_THREADS")
         .ok()
         .map(|value| value.parse::<usize>())
@@ -205,29 +234,6 @@ pub(super) fn build(
     let presentation =
         game_settings::read_presentation_settings().map_err(std::io::Error::other)?;
     let mut display_state = None;
-    let mut graphics = bevy::render::settings::WgpuSettings::default();
-    // bevy_backend: debug builds otherwise inherit wgpu's debugging flags, which
-    // enable the D3D12 debug layer and validate every command at encoder finish.
-    // Use the release flags in every profile; WGPU_VALIDATION=1 / WGPU_DEBUG=1
-    // still opt in for validation sessions.
-    graphics.instance_flags =
-        bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL.with_env();
-    #[cfg(target_os = "windows")]
-    {
-        graphics.backends = Some(bevy::render::settings::Backends::DX12);
-    }
-    graphics.features |= bevy::render::settings::WgpuFeatures::DEPTH_CLIP_CONTROL
-        | bevy::render::settings::WgpuFeatures::DEPTH32FLOAT_STENCIL8
-        | bevy::render::settings::WgpuFeatures::FLOAT32_FILTERABLE;
-    graphics.features |= bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC
-        | bevy::render::settings::WgpuFeatures::TEXTURE_COMPRESSION_BC_SLICED_3D;
-    // Direct-instanced particle surfaces pass {mesh_index, first} as immediates.
-    graphics.features |= bevy::render::settings::WgpuFeatures::IMMEDIATES;
-    let mut limits = graphics.limits.clone();
-    limits.max_immediate_size = limits
-        .max_immediate_size
-        .max(crate::rendering::bevy_backend::particle_meshes::IMMEDIATE_SIZE);
-    graphics.limits = limits;
     let mut plugins = DefaultPlugins
         .set(bevy::log::LogPlugin {
             custom_layer: crate::platform::client_diagnostics::log_layer,
@@ -306,7 +312,7 @@ pub(super) fn build(
             ..default()
         })
         .set(bevy::render::RenderPlugin {
-            render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(graphics)),
+            render_creation: render_creation(),
             ..default()
         });
     if mode.offscreen() {
