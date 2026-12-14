@@ -405,6 +405,10 @@ pub(super) fn publish_fog_frame(
     ),
 ) {
     use crate::rendering::bevy_backend::fog::{FogCanvas, FogFrame, FogParameters};
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     if scene.is_added() {
         *normal_extent = Default::default();
     }
@@ -604,10 +608,10 @@ pub(super) fn publish_fog_frame(
             *last_error = None;
         }
         Err(error) => {
-            if last_error.as_ref() != Some(&error) {
+            if admitted && last_error.as_ref() != Some(&error) {
                 warn!("Fog frame pending: {error}");
-                *last_error = Some(error);
             }
+            *last_error = Some(error);
         }
     }
 }

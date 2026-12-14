@@ -2,11 +2,12 @@
 //! view's real colour-cube and exposure resources are prepared.
 use bevy::{
     core_pipeline::{
-        tonemapping::{tonemapping, Tonemapping},
         Core3d, Core3dSystems,
+        tonemapping::{Tonemapping, tonemapping},
     },
     prelude::*,
     render::{
+        Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_asset::RenderAssets,
@@ -16,7 +17,6 @@ use bevy::{
         sync_world::MainEntity,
         texture::GpuImage,
         view::{ExtractedView, ViewTarget},
-        Render, RenderApp, RenderSystems,
     },
 };
 
@@ -156,6 +156,11 @@ fn render_display(
 ) {
     let (mut last_error, mut last_lens_error, mut ready_view) = status;
     let (mut camera_gpu, alpha_gpu, fog_gpu) = camera_outputs;
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+        *last_lens_error = None;
+    }
     let Some(frame) = &frame.0 else {
         return;
     };
@@ -299,10 +304,10 @@ fn render_display(
                 inputs
             }
             Err(error) => {
-                if last_lens_error.as_ref() != Some(&error) {
+                if admitted && last_lens_error.as_ref() != Some(&error) {
                     warn!("Lens pass pending: {error}");
-                    *last_lens_error = Some(error);
                 }
+                *last_lens_error = Some(error);
                 None
             }
         };
@@ -343,10 +348,10 @@ fn render_display(
                     true
                 }
                 Err(error) => {
-                    if last_lens_error.as_ref() != Some(&error) {
+                    if admitted && last_lens_error.as_ref() != Some(&error) {
                         warn!("Lens pass pending: {error}");
-                        *last_lens_error = Some(error);
                     }
+                    *last_lens_error = Some(error);
                     false
                 }
             }
@@ -384,7 +389,21 @@ fn render_display(
                     {
                         planes.push(("bloom", bloom));
                     }
-                    let mut details = format!("camera={:?} camera_exposure={} settings={:?}\nveil_size={} veil_strength={} dirt_strength={} dirt_blend={} use_default_dirt={} white_level={} camera_axis={}\ntone_bytes={:?}\ncamera_effects={:?}\n", frame.camera,camera.exposure,lens.settings,lens.veil_size,lens.veil_strength,lens.dirt_strength,lens.dirt.weight,lens.use_default_dirt,lens.white_level,lens.camera_axis,parameters.uniform_bytes(),frame.camera_effects);
+                    let mut details = format!(
+                        "camera={:?} camera_exposure={} settings={:?}\nveil_size={} veil_strength={} dirt_strength={} dirt_blend={} use_default_dirt={} white_level={} camera_axis={}\ntone_bytes={:?}\ncamera_effects={:?}\n",
+                        frame.camera,
+                        camera.exposure,
+                        lens.settings,
+                        lens.veil_size,
+                        lens.veil_strength,
+                        lens.dirt_strength,
+                        lens.dirt.weight,
+                        lens.use_default_dirt,
+                        lens.white_level,
+                        lens.camera_axis,
+                        parameters.uniform_bytes(),
+                        frame.camera_effects
+                    );
                     if let Some(water) = &water_frame.0 {
                         details.push_str(&format!(
                             "ocean_settings={:?}\nwater_delta={} water_local_time={:?}\n",
@@ -486,10 +505,10 @@ fn render_display(
     match result {
         Ok(()) => *last_error = None,
         Err(error) => {
-            if last_error.as_ref() != Some(&error) {
+            if admitted && last_error.as_ref() != Some(&error) {
                 warn!("Display pass pending: {error}");
-                *last_error = Some(error);
             }
+            *last_error = Some(error);
         }
     }
 }

@@ -21,6 +21,10 @@ pub(super) fn advance_view_effects(
     navigation: Option<Res<super::NavigationWorld>>,
     mut machinery: Option<ResMut<super::machinery::AmbientMachinery>>,
 ) {
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     // The level collision world precedes every FX tick (Havok particle
     // stages collide with it from their first step).
     let (Some(simulation), Some(physics), Some(navigation)) =
@@ -113,7 +117,7 @@ pub(super) fn advance_view_effects(
     match result {
         Ok(()) => *last_error = None,
         Err(error) => {
-            if last_error.as_ref() != Some(&error) {
+            if admitted && last_error.as_ref() != Some(&error) {
                 warn!("World FX view preparation pending: {error}");
             }
             *last_error = Some(error);

@@ -1486,6 +1486,10 @@ fn render_opaque_particle_depth(
     )>,
     mut last_error: Local<Option<String>>,
 ) {
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     let Some(water) = water.0.as_ref() else {
         gpu.opaque_particles = None;
         return;
@@ -1628,11 +1632,12 @@ fn render_opaque_particle_depth(
     })();
     match result {
         Ok(()) => *last_error = None,
-        Err(error) if last_error.as_ref() != Some(&error) => {
-            warn!("Opaque particle zPrePass pending: {error}");
+        Err(error) => {
+            if admitted && last_error.as_ref() != Some(&error) {
+                warn!("Opaque particle zPrePass pending: {error}");
+            }
             *last_error = Some(error);
         }
-        Err(_) => {}
     }
 }
 
@@ -1661,6 +1666,10 @@ fn render_opaque_particles(
     mut last_error: Local<Option<String>>,
     mut reported: Local<bool>,
 ) {
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     let Some(water) = water.0.as_ref() else {
         return;
     };
@@ -1735,11 +1744,12 @@ fn render_opaque_particles(
     })();
     match result {
         Ok(()) => *last_error = None,
-        Err(error) if last_error.as_ref() != Some(&error) => {
-            warn!("Opaque particle colour pending: {error}");
+        Err(error) => {
+            if admitted && last_error.as_ref() != Some(&error) {
+                warn!("Opaque particle colour pending: {error}");
+            }
             *last_error = Some(error);
         }
-        Err(_) => {}
     }
 }
 
@@ -1770,6 +1780,10 @@ fn render_underwater_particles(
     mut last_error: Local<Option<String>>,
     mut reported: Local<bool>,
 ) {
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     let Some(water) = water.0.as_ref() else {
         gpu.underwater_particles = None;
         return;
@@ -1900,11 +1914,12 @@ fn render_underwater_particles(
         })();
     match result {
         Ok(()) => *last_error = None,
-        Err(error) if last_error.as_ref() != Some(&error) => {
-            warn!("Underwater particle surfaces pending: {error}");
+        Err(error) => {
+            if admitted && last_error.as_ref() != Some(&error) {
+                warn!("Underwater particle surfaces pending: {error}");
+            }
             *last_error = Some(error);
         }
-        Err(_) => {}
     }
 }
 
@@ -1947,6 +1962,12 @@ pub(crate) fn simulate_effects(
     mut particle_error: Local<Option<String>>,
     mut decal_error: Local<Option<String>>,
 ) {
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+        *particle_error = None;
+        *decal_error = None;
+    }
     let (Some(water), Some(sources), Some(mut simulation)) =
         (water.0.as_ref(), sources.0.as_ref(), simulation)
     else {
@@ -2049,7 +2070,7 @@ pub(crate) fn simulate_effects(
             };
             let error = result.err().or(publication_error);
             if let Some(error) = error {
-                if particle_error.as_ref() != Some(&error) {
+                if admitted && particle_error.as_ref() != Some(&error) {
                     warn!("Particle simulation pending: {error}");
                 }
                 *particle_error = Some(error);
@@ -2060,7 +2081,7 @@ pub(crate) fn simulate_effects(
             (Some(draws), particles)
         }
         Err(error) => {
-            if last_error.as_ref() != Some(&error) {
+            if admitted && last_error.as_ref() != Some(&error) {
                 warn!("Player FX preparation pending: {error}");
             }
             *last_error = Some(error);
@@ -2086,7 +2107,7 @@ pub(crate) fn simulate_effects(
                     decals
                 }
                 Err(error) => {
-                    if decal_error.as_ref() != Some(&error) {
+                    if admitted && decal_error.as_ref() != Some(&error) {
                         warn!("Projected decals pending: {error}");
                     }
                     *decal_error = Some(error);
@@ -2109,7 +2130,9 @@ pub(crate) fn simulate_effects(
         }
         None => {
             published.0 = None;
-            warn!("FSDisto publication pending: r_skipCameraMotionBlur is not registered");
+            if admitted {
+                warn!("FSDisto publication pending: r_skipCameraMotionBlur is not registered");
+            }
             return;
         }
     }
