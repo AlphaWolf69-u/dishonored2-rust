@@ -89,6 +89,24 @@ if (!$InstallOnly) {
             if (!(Test-Path -LiteralPath $preparedManifest)) { throw 'Shader preparation completed without producing its concrete variant manifest' }
             $preparedVariants = @(Get-Content -LiteralPath $preparedManifest | Where-Object { $_ -and $_ -notmatch '^\s*#' } | Sort-Object -Unique)
             if ($preparedVariants.Count -eq 0) { throw 'Shader preparation produced an empty concrete variant manifest' }
+            $sourceInventory = Join-Path $snapshot 'assets\shaders\shader-variant-manifest.txt'
+            $preparedSet = @{}
+            foreach ($variant in $preparedVariants) { $preparedSet[$variant] = $true }
+            $missingStatic = @(
+                Get-Content -LiteralPath $sourceInventory |
+                    Where-Object { $_ -and $_ -notmatch '^\s*#' } |
+                    ForEach-Object {
+                        $fields = $_ -split '\|', 4
+                        if ($fields.Count -eq 4 -and $fields[3] -notlike 'family:*') {
+                            $key = "$($fields[0])|$($fields[3])"
+                            if (!$preparedSet.ContainsKey($key)) { $key }
+                        }
+                    } |
+                    Sort-Object -Unique
+            )
+            if ($missingStatic.Count -gt 0) {
+                throw "Offline preparation missed registered static variants: $($missingStatic -join ', ')"
+            }
             $shippedDirectory = Join-Path $snapshot 'assets\shaders\dx12-cache'
             Write-Output "Shader inventory: $($preparedShaders.Count) concrete records prepared offline across $($preparedVariants.Count) variants"
             foreach ($record in $preparedShaders) {
