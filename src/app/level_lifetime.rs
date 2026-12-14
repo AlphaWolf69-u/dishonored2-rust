@@ -510,6 +510,14 @@ impl LevelLifetime {
                 super::physics_scene::lifetime::retirement_progress(world),
             );
             if previous.is_some_and(|previous| progress <= previous) {
+                eprintln!(
+                    "RESOURCE_SCENE_RETIREMENT stalled phase={} progress={progress:?} owners={{melee={},firing={},explosions={},equipment={}}}",
+                    self.retirement_phase,
+                    world.contains_resource::<super::melee::Melee>(),
+                    world.contains_resource::<super::weapon_firing::Firing>(),
+                    world.contains_resource::<super::explosions::Explosions>(),
+                    world.contains_resource::<super::runtime_materials::equipment_admission::RuntimeMaterialCoordinator>(),
+                );
                 return Err(format!(
                     "windowless retirement made no synchronous owner progress: {progress:?}"
                 ));
