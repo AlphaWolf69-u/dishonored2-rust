@@ -39,6 +39,8 @@ impl LevelLifetime {
     /// Persistent inputs to player publication and physics retirement. These
     /// must exist before the host snapshot, including on a windowless device.
     pub(super) fn install(app: &mut App) {
+        super::breakables::install(app);
+        super::entity_functions::install(app);
         app.init_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
             .init_resource::<super::level_coordinator::LevelCoordinator>()
             .init_resource::<super::model_motion::ModelMotionBindings>();

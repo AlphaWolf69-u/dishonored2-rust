@@ -393,8 +393,7 @@ pub(super) fn build(
     super::controller_feedback::install(&mut app);
     super::grenade_cooking::install(&mut app);
     super::explosions::install(&mut app);
-    super::breakables::install(&mut app);
-    super::entity_functions::install(&mut app);
+    super::level_lifetime::LevelLifetime::install(&mut app);
     app.add_systems(
         First,
         gameplay_system(super::time_sync::publish_transitions)
@@ -453,7 +452,6 @@ pub(super) fn build(
             .before(super::fog_scene::publish_fog_frame)
             .before(super::water_scene::publish_water_frame),
     );
-    super::level_lifetime::LevelLifetime::install(&mut app);
     app.init_resource::<crate::gameplay::effects::screen_fade::FxScreenFadeFrame>();
     app.add_plugins(auto_exposure::ExposurePlugin)
         .add_systems(PreUpdate, super::objectives::connect)
