@@ -92,8 +92,7 @@ Cargo runs `shader_build/main.rs` for the Windows game feature. Building the
 library requires no adapter, game archive, level list, gameplay capture or
 previous bytecode. The build uses the same Naga and Naga Oil versions as the
 renderer. `shader_build/host.rs` covers the engine and indirect validation
-programs. The WGSL in `shader_build/effect_stack` comes from Bevy Post Process
-0.19.1 under its included licenses. Keep these files synchronized on upgrades.
+programs. The WGSL in `shader_build/effect_stack` and `shader_build/ui` comes from Bevy Post Process and Bevy UI Render 0.19.1 under their included licenses. Keep these files synchronized on upgrades.
 
 A standalone WGSL file in `assets/shaders` with an inferred layout and a single
 vertex/fragment pair or compute entries is picked up by the build. Declare
@@ -103,7 +102,7 @@ domains in `shader_build/inventory.rs`. Put shared source generation in
 material and depth interfaces in `shader_build/composed.rs`. The checks in
 `coverage.rs` reject missing entries and overrides per source, unknown switches and direct
 pipeline constructor calls in the rewrite. They cannot infer legal combinations
-from arbitrary Rust control flow.
+from arbitrary Rust control flow. The build also checks entry points in vendored Bevy render, core pipeline, PBR, UI and post-processing sources. Optional engine passes that the client does not use are listed in `check_host`.
 
 The build directory contains `inventory.txt` and `shaders.dxil`. Rows identify
 the family, entry points, layout, switches and stage hashes. Fixed-function

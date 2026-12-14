@@ -153,9 +153,17 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
         let depth = name == "probe_prepass";
         let vk = format!("{} {v}", if depth { "prepass" } else { "mesh" });
         let fk = format!("{name} {f}");
-        stages
-            .entry(vk.clone())
-            .or_insert_with(|| lib.compose("vertex", if depth { &pre } else { &mesh }, &v));
+        stages.entry(vk.clone()).or_insert_with(|| {
+            lib.compose(
+                if depth {
+                    "pbr/prepass/prepass"
+                } else {
+                    "pbr/render/mesh"
+                },
+                if depth { &pre } else { &mesh },
+                &v,
+            )
+        });
         if !entry.is_empty() {
             stages
                 .entry(fk.clone())

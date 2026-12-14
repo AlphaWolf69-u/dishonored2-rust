@@ -61,7 +61,69 @@ fn standalone(i: &mut Inventory, label: &str, src: &str) {
     }
 }
 
+fn entry_points(src: &str) -> Vec<&str> {
+    src.match_indices('@')
+        .filter_map(|(idx, _)| {
+            let s = &src[idx + 1..];
+            ["vertex", "fragment", "compute"]
+                .iter()
+                .any(|prefix| s.starts_with(prefix))
+                .then(|| {
+                    s.split_once("fn ")
+                        .unwrap()
+                        .1
+                        .split('(')
+                        .next()
+                        .unwrap()
+                        .trim()
+                })
+        })
+        .collect()
+}
+
+// Distinguish built-in engine stages from optional Bevy features which
+// have no producer in this client. New files or entries require a decision.
+fn check_host() {
+    for owner in ["render", "core_pipeline", "pbr", "post", "ui"] {
+        let root = match owner {
+            "post" => PathBuf::from("shader_build/effect_stack"),
+            "ui" => PathBuf::from("shader_build/ui"),
+            _ => PathBuf::from(format!("vendor/bevy_{owner}-0.19.1/src")),
+        };
+        let mut files = Vec::new();
+        sources(&root, "wgsl", &mut files);
+        for file in files {
+            let path = file.strip_prefix(&root).unwrap().with_extension("");
+            let name = format!("{owner}/{}", path.to_string_lossy().replace('\\', "/"));
+            // Meshlet visibility buffers are excluded by Cargo features.
+            if name.starts_with("pbr/meshlet/") {
+                continue;
+            }
+            let src = fs::read_to_string(&file).unwrap();
+            for entry in entry_points(&src) {
+                if LOWERED
+                    .with_borrow(|seen| seen.get(&name).is_some_and(|keys| keys.contains(entry)))
+                {
+                    continue;
+                }
+                match (name.as_str(), entry) {
+                    // The client uses its own materials, AO and sky passes.
+                    ("pbr/render/mesh" | "pbr/prepass/prepass" | "pbr/render/pbr" | "pbr/render/pbr_prepass", "fragment")
+                    | ("pbr/ssao/ssao", "ssao")
+                    | ("core_pipeline/skybox/skybox", "skybox_vertex" | "skybox_fragment")
+                    | ("pbr/atmosphere/render_sky", "main")
+                    // No Bevy deferred, motion vectors, OIT, SSR, fog or wireframe views.
+                    | ("core_pipeline/prepass/background_motion_vectors" | "core_pipeline/oit/resolve/oit_resolve" | "pbr/ssr/ssr", "fragment")
+                    | ("pbr/deferred/deferred_lighting" | "pbr/render/wireframe" | "pbr/volumetric_fog/volumetric_fog", "vertex" | "fragment") => {}
+                    _ => panic!("missing engine entry point {name}::{entry}"),
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn check(i: &mut Inventory) {
+    check_host();
     let mut paths = Vec::new();
     sources(Path::new("assets/shaders"), "wgsl", &mut paths);
     for path in paths {
@@ -72,24 +134,7 @@ pub(super) fn check(i: &mut Inventory) {
             .map(|l| l.split("//").next().unwrap())
             .collect::<Vec<_>>()
             .join("\n");
-        let entries = src
-            .match_indices('@')
-            .filter_map(|(idx, _)| {
-                let s = &src[idx + 1..];
-                ["vertex", "fragment", "compute"]
-                    .iter()
-                    .any(|prefix| s.starts_with(prefix))
-                    .then(|| {
-                        s.split_once("fn ")
-                            .unwrap()
-                            .1
-                            .split('(')
-                            .next()
-                            .unwrap()
-                            .trim()
-                    })
-            })
-            .collect::<Vec<_>>();
+        let entries = entry_points(&src);
         if entries.is_empty() {
             continue;
         }

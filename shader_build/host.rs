@@ -1,7 +1,9 @@
 use super::*;
 fn read(name: &str) -> String {
     let (owner, file) = name.split_once('/').unwrap();
-    let path = if owner == "post" {
+    let path = if owner == "ui" {
+        format!("shader_build/ui/{file}.wgsl")
+    } else if owner == "post" {
         format!("shader_build/effect_stack/{file}.wgsl")
     } else {
         format!("vendor/bevy_{owner}-0.19.1/src/{file}.wgsl")
@@ -41,8 +43,30 @@ pub(super) fn register(i: &mut Inventory, lib: &mut Library) {
     let mut dispatch = Module::parse("dispatch", &dispatch);
     dispatch.trusted = true;
     i.pair("validate_dispatch", &dispatch, "main", "", "+u/T");
+    // The loading screen, fade, text and optional frame capture use
+    // Bevy's own render passes, independent of the level's scene graph.
+    for (name, flags, vertex, fragment, layout) in [
+        (
+            "render/view/window/screenshot",
+            "",
+            "vs_main",
+            "fs_main",
+            "t",
+        ),
+        ("ui/ui", "", "vertex", "fragment", "d/ts"),
+        ("ui/ui", "ANTI_ALIAS", "vertex", "fragment", "d/ts"),
+    ] {
+        let module = lib.compose(name, &read(name), flags);
+        i.pair(
+            &format!("{name} {flags}"),
+            &module,
+            vertex,
+            fragment,
+            layout,
+        );
+    }
     let fullscreen = lib.compose(
-        "fullscreen",
+        "core_pipeline/fullscreen_vertex_shader/fullscreen",
         &read("core_pipeline/fullscreen_vertex_shader/fullscreen"),
         "",
     );
@@ -87,8 +111,12 @@ pub(super) fn register(i: &mut Inventory, lib: &mut Library) {
     }
     let cluster = read("pbr/cluster/cluster_raster");
     for (phase, layout) in [("COUNT_PASS", "tutdtddu"), ("POPULATE_PASS", "tutdtddtu")] {
-        let vs = lib.compose("cluster", &cluster, &format!("VERTEX_SHADER {phase}"));
-        let fs = lib.compose("cluster", &cluster, phase);
+        let vs = lib.compose(
+            "pbr/cluster/cluster_raster",
+            &cluster,
+            &format!("VERTEX_SHADER {phase}"),
+        );
+        let fs = lib.compose("pbr/cluster/cluster_raster", &cluster, phase);
         i.pipeline(phase, &vs, "vertex_main", &fs, "fragment_main", layout, &[]);
     }
     let mut compute = |name: &str, entry: &str, defs: &str, layout: &str| {
