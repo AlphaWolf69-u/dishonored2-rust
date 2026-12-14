@@ -16,6 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(run) = scene_command(&flag) {
             return run(&base, &rest);
         }
+        if flag.starts_with("--") && flag != "--sources" {
+            return Err(format!("unknown or unavailable audit {flag}. Scene audits require --features game").into());
+        }
     }
     if env::args().nth(2).as_deref() == Some("--sources") {
         for world in catalog.paths_with_suffix(".bwm") {

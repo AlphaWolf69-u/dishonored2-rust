@@ -8,6 +8,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $logDirectory = Join-Path $repo 'logs'
+# A diagnostic target can run beside the release build. Keep their results
+# separate so each notification links to the log for its own command.
+if ($SessionId) {
+    if ($SessionId -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid build session name' }
+    $logDirectory = Join-Path $logDirectory $SessionId
+}
 $logPath = Join-Path $logDirectory 'build-and-resume.log'
 $notificationLogPath = Join-Path $logDirectory 'build-and-resume-notify.log'
 $normalizedCargoArguments = $CargoArguments
