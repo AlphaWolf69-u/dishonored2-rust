@@ -106,10 +106,34 @@ pub(crate) fn compiled_mesh_resource(name: &str) -> Option<String> {
     Some(format!("generated/basemodel/{stem}.bmd6model"))
 }
 
-pub(crate) fn compiled_mesh_parent(declaration: &str) -> Option<&str> {
-    declaration
-        .split_once("inherit \"")
-        .and_then(|(_, rest)| rest.split_once('"').map(|(path, _)| path))
+/// MD6 declarations can put the parent at the root or inside init.
+/// Posing declarations in menu_p use the latter with empty LOD blocks.
+/// Mesh, skeleton and animation readers must follow the same chain.
+pub(crate) fn parent_token(tokens: &[impl AsRef<str>]) -> Result<Option<usize>, String> {
+    let mut depth = 0usize;
+    let mut init = false;
+    for (i, token) in tokens.iter().enumerate() {
+        match token.as_ref() {
+            "{" => {
+                if depth == 1 {
+                    init = tokens[i - 1].as_ref() == "init";
+                }
+                depth += 1;
+            }
+            "}" => depth = depth.checked_sub(1).ok_or("unbalanced MD6 declaration")?,
+            "inherit" if depth == 1 || (depth == 2 && init) => {
+                let name = tokens.get(i + 1).ok_or("missing MD6 inherit name")?.as_ref();
+                if !name.get(name.len().saturating_sub(4)..)
+                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".md6"))
+                {
+                    return Err("invalid MD6 inherit path".into());
+                }
+                return Ok(Some(i + 1));
+            }
+            _ => {}
+        }
+    }
+    Ok(None)
 }
 
 pub fn resolve_compiled_mesh(
@@ -139,13 +163,11 @@ fn resolve_mesh_with(
         if let Some(mesh) = compiled_mesh_path(&text) {
             return select(&declaration, &text, mesh);
         }
-        let Some(inherited) = compiled_mesh_parent(&text) else {
+        let tokens = crate::entities::declaration_lexemes(&text)?;
+        let Some(parent) = parent_token(&tokens)? else {
             return Ok(compiled_guess.into());
         };
-        let stem = inherited
-            .strip_suffix(".md6")
-            .ok_or("invalid MD6 inherit path")?;
-        declaration = format!("generated/decls/md6def/{stem}.md6.decl");
+        declaration = format!("generated/decls/md6def/{}.decl", tokens[parent]);
     }
 }
 
@@ -211,7 +233,7 @@ pub(crate) fn resolve_skeleton_binding_tokens(
         };
         let mut depth = 0usize;
         let mut init = None;
-        let mut parent = None;
+        let parent = parent_token(&tokens)?;
         for (i, token) in tokens.iter().map(String::as_str).enumerate() {
             if token == "{" {
                 depth += 1;
@@ -226,9 +248,6 @@ pub(crate) fn resolve_skeleton_binding_tokens(
             }
             if depth == 1 && token == "init" && tokens.get(i + 1).map(String::as_str) == Some("{") {
                 init = Some(depth + 1);
-            }
-            if depth == 1 && token == "inherit" {
-                parent = tokens.get(i + 1).map(String::as_str);
             }
             if depth == 1
                 && token == "jointInfos"
@@ -302,15 +321,7 @@ pub(crate) fn resolve_skeleton_binding_tokens(
         let Some(parent) = parent else {
             break;
         };
-        let stem = parent
-            .get(..parent.len().saturating_sub(4))
-            .filter(|_| {
-                parent
-                    .get(parent.len().saturating_sub(4)..)
-                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".md6"))
-            })
-            .ok_or("invalid MD6 inherit path")?;
-        path = format!("generated/decls/md6def/{stem}.md6.decl");
+        path = format!("generated/decls/md6def/{}.decl", tokens[parent]);
     }
     Ok((skeleton.is_some()
         || offset.is_some()

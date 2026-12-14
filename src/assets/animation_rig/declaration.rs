@@ -325,7 +325,7 @@ fn parse(
     };
     let tokens: Arc<[String]> = lexemes.into_iter().map(str::to_owned).collect();
     let mut depth = 0usize;
-    let mut parent = None;
+    let parent = crate::bmd6::parent_token(&tokens)?;
     let mut parent_record = None;
     let mut parent_declaration = None;
     let mut animsets = Vec::new();
@@ -334,17 +334,8 @@ fn parse(
         match tokens[index].as_str() {
             "{" => depth += 1,
             "}" => depth = depth.checked_sub(1).ok_or("unbalanced MD6 declaration")?,
-            "inherit" if depth == 1 => {
-                let name = tokens
-                    .get(index + 1)
-                    .ok_or("missing MD6 inherit name")?
-                    .clone();
-                if !name
-                    .get(name.len().saturating_sub(4)..)
-                    .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".md6"))
-                {
-                    return Err("invalid MD6 inherit path".into());
-                }
+            "inherit" if parent == Some(index + 1) => {
+                let name = &tokens[index + 1];
                 let parent_path = format!("generated/decls/md6def/{name}.decl");
                 let record = register(catalog, &parent_path, scope)?;
                 parent_declaration = Some(
@@ -353,7 +344,6 @@ fn parse(
                         .ok_or_else(|| format!("{parent_path} is absent"))?,
                 );
                 parent_record = Some(record);
-                parent = Some(index + 1);
             }
             "animsets" if depth == 1 => {
                 if tokens.get(index + 1).map(String::as_str) != Some("{") {
@@ -385,11 +375,7 @@ fn parse(
     }
     let lod_zero_mesh = if let Some(index) = lod_zero_token {
         LodZeroMesh::Local(index)
-    } else if mesh.is_none()
-        && parent.is_some_and(|index| {
-            crate::bmd6::compiled_mesh_parent(source) == Some(tokens[index].as_str())
-        })
-    {
+    } else if mesh.is_none() && parent.is_some() {
         LodZeroMesh::Inherited
     } else {
         LodZeroMesh::Unresolved
