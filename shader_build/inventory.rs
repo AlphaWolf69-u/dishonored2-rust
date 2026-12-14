@@ -384,7 +384,17 @@ fn passes(i: &mut Inventory) {
             "camera_alpha_composite",
             &shader_sources::camera_alpha(&source("glass_distortion camera_alpha_composite"), host),
         );
-        i.pair("camera_alpha", &m, "alpha_vertex", "alpha_fragment", "auto");
+        i.pair(
+            if host {
+                "camera_alpha_exposure"
+            } else {
+                "camera_alpha"
+            },
+            &m,
+            "alpha_vertex",
+            "alpha_fragment",
+            "auto",
+        );
         let m = Module::parse(
             "camera_combine",
             &shader_sources::camera_combine(
@@ -393,7 +403,11 @@ fn passes(i: &mut Inventory) {
             ),
         );
         i.pair(
-            "camera_combine",
+            if host {
+                "camera_combine_hardware_depth"
+            } else {
+                "camera_combine_sampled_depth"
+            },
             &m,
             "camera_vertex",
             "camera_fragment",

@@ -110,7 +110,12 @@ constructor calls in the rewrite. They cannot infer legal combinations
 from arbitrary Rust control flow. The build also checks entry points in vendored Bevy render, core pipeline, PBR, UI and post-processing sources. Optional engine passes that the client does not use are listed in `check_host`.
 
 The build directory contains `inventory.txt` and `shaders.dxil`. Rows identify
-the family, entry points, layout, switches and stage hashes. Fixed-function
+the family, entry points, layout, switches and stage hashes. Inferred layouts
+are written out in full. Cargo rejects two different stage pairs for the
+same inputs. In a layout, `/` separates groups, `-` skips a binding, and
+`+` reserves immediate constants. Uniforms use `b` (static) or `d` (dynamic).
+`s` is a sampler, `t` a read-only resource and `u` a writable resource.
+Uppercase `T` and `U` indicate dynamic storage offsets. Fixed-function
 raster, depth and blend changes can share stage hashes. Each compiled blob is
 verified against the packed lookup table before Cargo links the executable.
 Rebuilding reuses verified DXIL for unchanged inputs within the same compiler

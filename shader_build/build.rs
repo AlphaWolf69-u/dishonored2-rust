@@ -10,14 +10,14 @@ use std::{
 
 mod composed;
 mod inventory;
-#[path = "../src/rendering/material_surface/program.rs"]
-mod surface_program;
 #[path = "../src/rendering/particles/program.rs"]
 mod particle_program;
 #[path = "../src/rendering/bevy_backend/shader_sources.rs"]
 mod shader_sources;
 #[path = "../src/rendering/bevy_backend/shadow_program.rs"]
 mod shadow_program;
+#[path = "../src/rendering/material_surface/program.rs"]
+mod surface_program;
 
 struct Module {
     sources: String,
@@ -72,7 +72,9 @@ impl Module {
                     _ => 't',
                 },
             };
-            groups.insert((b.group, b.binding), class);
+            if let Some(previous) = groups.insert((b.group, b.binding), class) {
+                assert_eq!(previous, class, "stage layout conflict in {name} at {b:?}");
+            }
         }
     }
     fn lower(
@@ -111,6 +113,20 @@ impl Module {
     }
 }
 type Bindings = BTreeMap<(u32, u32), char>;
+fn binding_layout(bindings: &Bindings) -> String {
+    let mut groups = Vec::<Vec<char>>::new();
+    for (&(group, binding), &class) in bindings {
+        groups.resize_with(group as usize + 1, Vec::new);
+        let slots = &mut groups[group as usize];
+        slots.resize(binding as usize + 1, '-');
+        slots[binding as usize] = class;
+    }
+    groups
+        .into_iter()
+        .map(|g| g.into_iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("/")
+}
 // DX12 root signature order in wgpu-hal::dx12::Device::create_pipeline_layout.
 // Static buffers/textures first, sampler index table next, dynamic uniforms last.
 fn options(bindings: Bindings, immediate: bool) -> hlsl::Options {
@@ -244,16 +260,19 @@ impl Inventory {
         layout: &str,
         defs: &[(&str, u32)],
     ) {
-        let mut opts = if layout == "auto" {
+        let inferred;
+        let layout = if layout == "auto" {
             let mut bindings = Bindings::new();
             vs.bindings(vertex, &mut bindings);
             if !fragment.is_empty() {
                 fs.bindings(fragment, &mut bindings);
             }
-            options(bindings, false)
+            inferred = binding_layout(&bindings);
+            &inferred
         } else {
-            layout_options(layout, vs.trusted)
+            layout
         };
+        let mut opts = layout_options(layout, vs.trusted);
         if label.starts_with("validate_") {
             opts.special_constants_binding = None;
         }
@@ -261,7 +280,7 @@ impl Inventory {
             .then(|| hlsl::FragmentEntryPoint::new(&fs.ir, fragment).unwrap());
         let v = self.add(vs.lower(vertex, frag.as_ref(), &opts, defs));
         let f = frag.map(|_| self.add(fs.lower(fragment, None, &opts, defs)));
-        let f = f.map(|n| format!("{n}")).unwrap_or_default();
+        let f = f.unwrap_or_default();
         let defs = defs
             .iter()
             .map(|(k, v)| format!("{k}={v}"))
@@ -321,6 +340,16 @@ fn main() {
     let target = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     fs::create_dir_all(&target).unwrap();
     let rows = inv.rows.into_iter().collect::<Vec<_>>();
+    // Each declared input must identify one and only one pair of stage keys.
+    // Report missing dimensions even when both outputs compiled successfully.
+    let mut variants = BTreeSet::new();
+    for row in &rows {
+        let variant = row.rsplitn(3, '|').nth(2).unwrap();
+        assert!(
+            variants.insert(variant),
+            "ambiguous shader variant {variant}"
+        );
+    }
     fs::write(target.join("inventory.txt"), rows.join("\n") + "\n").unwrap();
     let records = dxc::compile(&inv.records, &target);
     assert_eq!(inv.records.len(), records.len());
