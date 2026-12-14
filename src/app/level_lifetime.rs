@@ -36,6 +36,14 @@ pub(super) struct LevelLifetime {
 }
 
 impl LevelLifetime {
+    /// Persistent inputs to player publication and physics retirement. These
+    /// must exist before the host snapshot, including on a windowless device.
+    pub(super) fn install(app: &mut App) {
+        app.init_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
+            .init_resource::<super::level_coordinator::LevelCoordinator>()
+            .init_resource::<super::model_motion::ModelMotionBindings>();
+    }
+
     pub fn begin(
         world: &mut World,
         catalog: std::sync::Arc<crate::assets::archive::Catalog>,

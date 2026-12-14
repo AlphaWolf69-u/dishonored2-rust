@@ -1072,13 +1072,10 @@ fn scene_host(first_host: bool) -> App {
         plugins = plugins.disable::<bevy::log::LogPlugin>();
     }
     app.add_plugins(plugins);
+    super::level_lifetime::LevelLifetime::install(&mut app);
     app.add_plugins(MaterialPlugin::<ProbeMaterial>::default())
         .add_plugins(MaterialPlugin::<DecalMaterial>::default())
         .add_plugins(crate::rendering::bevy_backend::sky_mask::SkyAssetsPlugin)
-        // Player publication and retirement require the real clock. The
-        // windowless host runs asset schedules only, without advancing play.
-        .init_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
-        .init_resource::<super::level_coordinator::LevelCoordinator>()
         .init_resource::<super::texture_streaming::SharedImages>()
         .init_resource::<super::resident_images::ResidentImages>();
     super::scene_preparation::SceneGpuInputs::install(&mut app);

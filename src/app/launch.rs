@@ -453,6 +453,7 @@ pub(super) fn build(
             .before(super::fog_scene::publish_fog_frame)
             .before(super::water_scene::publish_water_frame),
     );
+    super::level_lifetime::LevelLifetime::install(&mut app);
     app.init_resource::<crate::gameplay::effects::screen_fade::FxScreenFadeFrame>();
     app.add_plugins(auto_exposure::ExposurePlugin)
         .add_systems(PreUpdate, super::objectives::connect)
@@ -478,7 +479,6 @@ pub(super) fn build(
         .add_systems(PostUpdate, super::oit_parameters::refresh)
         .add_plugins(game_clock_runtime::ClockRuntimePlugin)
         .init_resource::<super::gameplay_replay::GameplayReplay>()
-        .init_resource::<super::level_coordinator::LevelCoordinator>()
         .init_resource::<super::save_coordinator::SaveCoordinator>()
         .add_plugins(shadow_pass::ShadowScenePlugin)
         .add_plugins(screen_shadow_pass::ScreenShadowScenePlugin)
@@ -499,7 +499,6 @@ pub(super) fn build(
         .add_plugins(super::decal_pass::DecalPassPlugin)
         .add_plugins(super::projected_decals::ProjectedDecalPlugin)
         .insert_resource(VisibilityElapsedTiming::default())
-        .init_resource::<super::model_motion::ModelMotionBindings>()
         .insert_resource(LocalLightCullEnabled(true))
         .insert_resource(LocalLightCullStats::default())
         .add_systems(
