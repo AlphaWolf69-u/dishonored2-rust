@@ -31,17 +31,33 @@ pub fn blend_target(
             _ => return Err(format!("unsupported D3D blend operation {value}")),
         })
     };
+    let component = |source, destination, op| -> Result<BlendComponent, String> {
+        let operation = operation(op)?;
+        // D3D permits arbitrary factors in the descriptor word even though
+        // min and max ignore them. WebGPU validates them and requires One.
+        let (src_factor, dst_factor) =
+            if matches!(operation, BlendOperation::Min | BlendOperation::Max) {
+                (BlendFactor::One, BlendFactor::One)
+            } else {
+                (factor(source)?, factor(destination)?)
+            };
+        Ok(BlendComponent {
+            src_factor,
+            dst_factor,
+            operation,
+        })
+    };
     Ok(Some(BlendState {
-        color: BlendComponent {
-            src_factor: factor(target.color_source)?,
-            dst_factor: factor(target.color_destination)?,
-            operation: operation(target.color_operation)?,
-        },
-        alpha: BlendComponent {
-            src_factor: factor(target.alpha_source)?,
-            dst_factor: factor(target.alpha_destination)?,
-            operation: operation(target.alpha_operation)?,
-        },
+        color: component(
+            target.color_source,
+            target.color_destination,
+            target.color_operation,
+        )?,
+        alpha: component(
+            target.alpha_source,
+            target.alpha_destination,
+            target.alpha_operation,
+        )?,
     }))
 }
 
