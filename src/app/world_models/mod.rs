@@ -1350,6 +1350,18 @@ pub(super) fn retirement_receipts(owner: &WorldModels) -> impl Iterator<Item = R
         .chain(owner.retiring_resources.iter())
         .cloned()
 }
+
+pub(super) fn acknowledge_without_render(world: &mut World) {
+    let Some(owner) = world.get_resource::<WorldModels>() else {
+        return;
+    };
+    for receipt in owner.retiring.values() {
+        receipt.complete_without_render();
+    }
+    for receipt in &owner.retiring_resources {
+        receipt.complete_without_render();
+    }
+}
 pub(super) fn prune(world: &mut World) {
     let Some(mut owner) = world.remove_resource::<WorldModels>() else {
         return;

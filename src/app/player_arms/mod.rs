@@ -364,6 +364,13 @@ impl PlayerArms {
     pub(super) fn retire_completed_models(&mut self) {
         self.retiring_equipment.retain(|entry| !entry.complete());
     }
+
+    pub(super) fn acknowledge_without_render(&mut self) {
+        for receipt in &self.retiring_equipment {
+            receipt.complete_without_render();
+        }
+        self.retiring_equipment.clear();
+    }
 }
 
 pub(super) fn prepare_equipment_model(

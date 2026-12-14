@@ -30,6 +30,15 @@ pub struct EnvironmentImages {
     pub observed: Arc<AtomicU64>,
 }
 impl EnvironmentImages {
+    /// A host with no render output has no extracted projection or GPU image
+    /// receipt to wait for. Mark that empty withdrawal synchronously so
+    /// windowless resource audits use the same completion state as Render's
+    /// acknowledgement system without pretending a live projection retired.
+    pub fn acknowledge_empty_withdrawal(&self) {
+        self.observed.store(self.generation, Ordering::Release);
+        self.completed.store(self.generation, Ordering::Release);
+    }
+
     pub fn withdrawal_observed(&self, required: u64) -> bool {
         let observed = self.observed.load(Ordering::Acquire);
         // Host monotonic receipt sequence reserves zero. Accept a later real

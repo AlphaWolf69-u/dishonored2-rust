@@ -702,6 +702,14 @@ pub(super) fn retire(world: &mut World) -> Result<bool, String> {
             images.generation = images.generation.wrapping_add(1).max(1);
             images.projections = Arc::default();
             owner.withdrawal = Some(images.generation);
+            if owner.view.is_none()
+                && owner.projections.is_empty()
+                && owner.retiring_projections.is_empty()
+            {
+                images.acknowledge_empty_withdrawal();
+                owner.withdrawal = None;
+                return Ok(true);
+            }
             return Ok(false);
         }
         let images = world.resource::<EnvironmentImages>();

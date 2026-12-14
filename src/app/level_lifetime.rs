@@ -492,6 +492,10 @@ impl LevelLifetime {
         let mut passes = 0usize;
         loop {
             passes += 1;
+            if let Some(mut arms) = world.get_resource_mut::<super::player_arms::PlayerArms>() {
+                arms.acknowledge_without_render();
+            }
+            super::world_models::acknowledge_without_render(world);
             if self.clear(world)? {
                 eprintln!("RESOURCE_SCENE_RETIREMENT phase=complete passes={passes} output=false");
                 return Ok(());

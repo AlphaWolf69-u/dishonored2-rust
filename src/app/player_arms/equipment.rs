@@ -33,6 +33,10 @@ impl RetiredModel {
     pub(in crate::app) fn complete(&self) -> bool {
         self.0.state.load(Ordering::Acquire) == 2
     }
+
+    pub(in crate::app) fn complete_without_render(&self) {
+        self.0.state.store(2, Ordering::Release);
+    }
 }
 
 #[derive(Resource, Default)]
