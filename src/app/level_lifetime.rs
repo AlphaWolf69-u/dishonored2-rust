@@ -516,7 +516,7 @@ impl LevelLifetime {
                     world.contains_resource::<super::melee::Melee>(),
                     world.contains_resource::<super::weapon_firing::Firing>(),
                     world.contains_resource::<super::explosions::Explosions>(),
-                    world.contains_resource::<super::runtime_materials::equipment_admission::RuntimeMaterialCoordinator>(),
+                    world.contains_resource::<super::runtime_materials::RuntimeMaterialCoordinator>(),
                 );
                 return Err(format!(
                     "windowless retirement made no synchronous owner progress: {progress:?}"
