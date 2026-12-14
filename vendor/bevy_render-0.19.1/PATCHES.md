@@ -1,5 +1,8 @@
 Bevy Render 0.19.1, MIT OR Apache-2.0 (upstream licenses retained).
 
+- Enable wgpu's `std` feature. Without it, wgpu 29 aliases every worker's
+  error scope stack to the same thread ID, so concurrent submissions can
+  pop one another's scopes and panic.
 - On Windows, `render_resource/pipeline_cache.rs` catches synchronous validation
   and internal errors during queued pipeline creation. Failed handles stay
   unavailable and the queue reports the cause once. Device loss and allocation

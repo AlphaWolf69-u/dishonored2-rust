@@ -228,6 +228,9 @@ version = "0.3"
 [dependencies.wgpu]
 version = "29.0.3"
 features = [
+    # Concurrent workers need distinct wgpu error scopes for both shader
+    # modules and pipelines. The no_std ThreadId implementation is a stub.
+    "std",
     "wgsl",
     "dx12",
     "metal",
