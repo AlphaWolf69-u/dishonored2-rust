@@ -165,20 +165,6 @@ impl super::Adapter {
             )
         };
 
-        let mut workarounds = super::Workarounds::default();
-
-        let is_warp = device_name.contains("Microsoft Basic Render Driver");
-
-        // WARP uses two different versioning schemes. Versions that ship with windows
-        // use a version that starts with 10.x.x.x. Versions that ship from Nuget use 1.0.x.x.
-        //
-        // As far as we know, this is only an issue on the Nuget versions.
-        if let Ok(driver_version) = driver_version {
-            if is_warp && driver_version >= [1, 0, 13, 0] && driver_version[0] < 10 {
-                workarounds.avoid_shader_debug_info = true;
-            }
-        }
-
         let driver_version_string = {
             let driver_version = driver_version.unwrap_or([0, 0, 0, 0]);
             format!(
@@ -397,7 +383,6 @@ impl super::Adapter {
         let shader_model = naga::back::hlsl::ShaderModel::V6_0;
         let private_caps = super::PrivateCapabilities {
             instance_flags,
-            workarounds,
             heterogeneous_resource_heaps: options.ResourceHeapTier
                 != Direct3D12::D3D12_RESOURCE_HEAP_TIER_1,
             memory_architecture: if features_architecture.UMA.as_bool() {

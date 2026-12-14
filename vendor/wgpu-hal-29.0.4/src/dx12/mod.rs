@@ -656,7 +656,6 @@ enum MemoryArchitecture {
 #[derive(Debug, Clone, Copy)]
 struct PrivateCapabilities {
     instance_flags: wgt::InstanceFlags,
-    workarounds: Workarounds,
     #[allow(unused)]
     heterogeneous_resource_heaps: bool,
     memory_architecture: MemoryArchitecture,
@@ -676,13 +675,6 @@ impl PrivateCapabilities {
             D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT.into()
         }
     }
-}
-
-#[derive(Default, Debug, Copy, Clone)]
-struct Workarounds {
-    // On WARP 1.0.13+, debug information in shaders in certain situations causes the device
-    // to hang. https://github.com/gfx-rs/wgpu/issues/8368
-    avoid_shader_debug_info: bool,
 }
 
 pub struct Adapter {
