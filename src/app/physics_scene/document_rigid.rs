@@ -355,6 +355,7 @@ impl PhysicsScene {
                     .iter()
                     .find(|entry| entry.entity == binding.entity)
                     .and_then(|entry| entry.rigid.as_ref())
+                    .filter(|shared| shared.settings.declaration_id == value.settings.declaration_id)
                 {
                     *value = shared.clone();
                 }
@@ -380,12 +381,8 @@ impl PhysicsScene {
                     indices.insert(binding.entity.clone(), index);
                     index
                 };
-                for packed in self.entity_registry.entities[index].components.entries.values() {
-                    let handle = ComponentHandle::from_packed(*packed)?;
-                    if self.is_rigid_class(handle.class_id) {
-                        return Err(format!("{}: placed rigid component already admitted", binding.entity));
-                    }
-                }
+                // As in the factory at 140875d50, preserve each declaration
+                // and let the entity context select its active component.
                 let source_index = model_indices.get(binding.entity.as_str()).copied();
                 //808ea0 consumes the RenderModel name and scale, not a color draw.
                 // Hidden entities keep that authored descriptor without allocating

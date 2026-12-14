@@ -72,7 +72,6 @@ pub(crate) fn bindings(
         let entries = scope(field(&entity.fields, "edit"))
             .and_then(|fields| scope(field(fields, "m_componentDecls")))
             .unwrap_or(&[]);
-        let mut admitted = false;
         for (slot, value) in entries
             .iter()
             .filter(|(slot, _)| slot.starts_with("item_add["))
@@ -91,10 +90,8 @@ pub(crate) fn bindings(
             else {
                 continue;
             };
-            if admitted {
-                return Err(format!("{}: multiple rigid-family components", entity.id));
-            }
-            admitted = true;
+            // Alive/asleep and dead contexts can have distinct declarations.
+            // Keep each entry. The component factory checks its start mask.
             let identity = components::atom(entry, "mapComponentDecl")
                 .map(|v| format!("map:{v}"))
                 .or_else(|| {
