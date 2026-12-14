@@ -140,6 +140,8 @@ $script:ThreadId = if ([string]::IsNullOrWhiteSpace($ThreadId)) { $env:CODEX_THR
 $script:ThreadId = Resolve-ThreadId
 $commandText = $normalizedCargoArguments -join ' '
 $isDebugBuild = $commandText -match '(?i)(^|\s)build(\s|$)' -and $commandText -notmatch '(?i)(^|\s)--release(\s|$)'
+# The game freshness check cannot validate another binary or a library build.
+$checkGameBinary = $isDebugBuild -and $commandText -match '(?:^|\s)--bin(?:=|\s+)dishonored2-rust(?:\s|$)'
 $commit = (& git -C $repo rev-parse --short HEAD 2>$null)
 if ([string]::IsNullOrWhiteSpace($commit)) { $commit = 'unknown' }
 $startedAt = (Get-Date).ToUniversalTime().ToString('o')
@@ -162,7 +164,7 @@ $buildFailure = $null
 $locationPushed = $false
 try {
     $skipCargo = $false
-    if ($isDebugBuild) {
+    if ($checkGameBinary) {
         $binaryPath = Join-Path $repo 'target\debug\dishonored2-rust.exe'
         if (Test-Path -LiteralPath $binaryPath) {
             $newestInput = Get-NewestTrackedInput
@@ -220,7 +222,7 @@ try {
         Add-Content -LiteralPath $logPath -Value "BUILD NOT RUN: $buildFailure"
     }
 
-    if ($buildExitCode -eq 0 -and $isDebugBuild) {
+    if ($buildExitCode -eq 0 -and $checkGameBinary) {
         $binaryPath = Join-Path $repo 'target\debug\dishonored2-rust.exe'
         if (-not (Test-Path -LiteralPath $binaryPath)) {
             Add-Content -LiteralPath $logPath -Value "ERROR: requested debug binary is missing: $binaryPath"
