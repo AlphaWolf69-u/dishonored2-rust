@@ -31,9 +31,8 @@ The project owns material interpretation, native shadow preparation and probe
 lighting. These patches expose those inputs to the existing renderer. Preserve
 paired CPU/WGSL layouts and upstream defaults when upgrading.
 
-Validate original light math with CPU comparisons and
-`authored_surface_gpu_pipelines_compile` for real GPU shader compilation,
-material outputs and shadow sampling. Runtime testing remains necessary after
+Cargo includes these mesh and prepass stages in the offline D3D12 inventory.
+Check material outputs and shadow sampling with the production renderer. Runtime testing remains necessary after
 an upstream renderer upgrade.
 
 The same GPU fixture compares every depth pixel against the unmodified key path

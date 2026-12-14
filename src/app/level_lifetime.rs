@@ -330,7 +330,7 @@ impl LevelLifetime {
             if !super::ai_world::creation::shutdown(world)? {
                 return Ok(false);
             }
-            // FX have stopped; retire shader-preparation metadata before its
+            // Retire decal pipeline inputs after FX stop and before their
             // real source and receiver geometry owners leave the level.
             super::projected_decals::retire_pipeline_inputs(world);
             self.retirement_phase = "shared runtime model render receipts";

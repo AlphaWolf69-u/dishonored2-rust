@@ -169,7 +169,7 @@ pub(super) fn build(
     // bevy_backend: Bevy sizes its pools from the hardware thread count: 25%
     // each for I/O and async compute by default, the rest for compute. Here
     // the I/O pool runs the serial texture reader (one thread at most) and
-    // the async pool waits on the early Tome query and compiles pipelines in
+    // the async pool waits on the early Tome query and creates pipeline objects in
     // bursts while new areas come into view. Frame work runs on the compute
     // pool, which gets every hardware thread: the main and render threads
     // mostly wait on it, and idle I/O and async threads park. On the eotw

@@ -1,5 +1,9 @@
 wgpu-hal 29.0.4, MIT OR Apache-2.0 (upstream licenses retained).
 
+- The Windows DX12 adapter targets SM 6.0. The backend no longer loads DXC
+  or FXC. `dx12/library.rs` looks up stage bytecode embedded by the client.
+  `dx12/device.rs` uses Naga HLSL, the stage and the entry name to select it.
+  Keep register allocation in sync with `shader_build/build.rs` when upgrading.
 - `src/dx12/{mod,device,command}.rs`: pool completed DIRECT command lists
   together with their dedicated command allocators. Keeping lists local to
   encoders duplicates each encoder's largest list count; keeping a whole-batch

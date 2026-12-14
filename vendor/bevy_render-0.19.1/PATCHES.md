@@ -1,5 +1,9 @@
 Bevy Render 0.19.1, MIT OR Apache-2.0 (upstream licenses retained).
 
+- On Windows, `render_resource/pipeline_cache.rs` catches synchronous validation
+  and internal errors during queued pipeline creation. Failed handles stay
+  unavailable and the queue reports the cause once. Device loss and allocation
+  failures retain the normal device error path.
 - `renderer/render_context.rs`: opt-in deferred, parallel finalization of
   independently recorded encoders. Ready buffers and encoders retain their
   original GPU submission order. An optional dedicated task pool isolates
