@@ -4,6 +4,7 @@ use bevy::{
     ecs::system::SystemParam,
     prelude::*,
     render::{
+        RenderApp,
         camera::ExtractedCamera,
         render_asset::RenderAssets,
         render_resource::{Texture, TextureView},
@@ -12,7 +13,6 @@ use bevy::{
         sync_world::MainEntity,
         texture::GpuImage,
         view::{ExtractedView, ViewTarget},
-        RenderApp,
     },
 };
 
@@ -805,6 +805,10 @@ fn render_particles(
     mut reported: Local<bool>,
 ) {
     let _loading_span = bevy::render::diagnostic::LoadingSpan::new("particle rendering");
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     let publication = &lighting_scene.publication;
     let Some(water) = water.0.as_ref() else {
         gpu.particles = None;
@@ -844,7 +848,6 @@ fn render_particles(
             // A runtime request may be the level's first particle system.
             // Allocate a minimal pass for its material prewarm rather than
             // waiting for playback, which itself waits for that prewarm.
-            crate::loading::complete(PARTICLE_GATE);
             let prewarm = &lighting_scene.prewarm;
             let CameraGpu {
                 particles,
@@ -876,7 +879,12 @@ fn render_particles(
                     colour_format,
                     depth_format,
                 );
-            if !quad_pending
+            let level_materials_prepared = gpu
+                .particles
+                .as_ref()
+                .is_some_and(|particles| particles.prepared);
+            if level_materials_prepared
+                && !quad_pending
                 && (prewarm.generation == 0
                     || prewarm.completed.load(Ordering::Acquire) == prewarm.generation
                     || prewarm.failed.load(Ordering::Acquire) == prewarm.generation)
@@ -961,7 +969,9 @@ fn render_particles(
                 colour_format,
                 depth_format,
                 source: sources.clone(),
-                prepared: prewarm_only,
+                // A minimal pass still has to admit every level material and
+                // scene-owned image before the loading gate can close.
+                prepared: false,
                 retirement: lighting_scene.prewarm.retirement,
             });
             info!(
@@ -1214,11 +1224,12 @@ fn render_particles(
     })();
     match result {
         Ok(()) => *last_error = None,
-        Err(error) if last_error.as_ref() != Some(&error) => {
-            warn!("Particle colour pending: {error}");
+        Err(error) => {
+            if admitted && last_error.as_ref() != Some(&error) {
+                warn!("Particle colour pending: {error}");
+            }
             *last_error = Some(error);
         }
-        Err(_) => {}
     }
 }
 
@@ -2228,6 +2239,10 @@ fn render_camera<const PREPARE_ALPHA: bool>(
     } else {
         "camera composition"
     });
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     let clear = &scene_inputs.0;
     gpu.completed = None;
     if PREPARE_ALPHA {
@@ -2409,7 +2424,7 @@ fn render_camera<const PREPARE_ALPHA: bool>(
                         .cvars
                         .int("r_debugDarkVisionLayers")
                         .unwrap_or(0) as u32;
-                let surfaces = &scene_inputs.3 .0;
+                let surfaces = &scene_inputs.3.0;
                 if super::dark_vision_layers::DarkVisionLayers::active(mask, surfaces) {
                     let colour_texture = write
                         .as_ref()
@@ -2494,10 +2509,10 @@ fn render_camera<const PREPARE_ALPHA: bool>(
             *last_error = None;
         }
         Err(error) => {
-            if last_error.as_ref() != Some(&error) {
+            if admitted && last_error.as_ref() != Some(&error) {
                 warn!("Camera effects submission pending: {error}");
-                *last_error = Some(error);
             }
+            *last_error = Some(error);
         }
     }
 }

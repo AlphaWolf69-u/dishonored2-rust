@@ -2,14 +2,15 @@
 //! real gameplay camera, current mesh allocations and resident image assets.
 use bevy::{
     core_pipeline::{
-        core_3d::{main_opaque_pass_3d, main_transparent_pass_3d},
         Core3d, Core3dSystems,
+        core_3d::{main_opaque_pass_3d, main_transparent_pass_3d},
     },
     ecs::system::SystemParam,
     prelude::*,
     render::{
+        Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
-        mesh::{allocator::MeshAllocator, RenderMesh},
+        mesh::{RenderMesh, allocator::MeshAllocator},
         render_asset::RenderAssets,
         render_resource::*,
         renderer::{RenderContext, RenderDevice, RenderQueue},
@@ -17,7 +18,6 @@ use bevy::{
         sync_world::MainEntity,
         texture::GpuImage,
         view::{ExtractedView, ViewDepthTexture, ViewTarget},
-        Render, RenderApp, RenderSystems,
     },
 };
 
@@ -451,6 +451,10 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
         mut water_submission,
         mut water_observation,
     } = params;
+    let admitted = crate::loading::ready();
+    if !admitted {
+        *last_error = None;
+    }
     if let Some(observation) = water_observation.as_deref_mut() {
         if stage == Stage::Depth {
             observation.depth = None;
@@ -1655,10 +1659,10 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
             *last_error = None;
         }
         Err(error) => {
-            if last_error.as_ref() != Some(&error) {
+            if admitted && last_error.as_ref() != Some(&error) {
                 warn!(?stage, "Atmosphere submission pending: {error}");
-                *last_error = Some(error);
             }
+            *last_error = Some(error);
         }
     }
 }
