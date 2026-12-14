@@ -30,7 +30,8 @@ pub(super) struct Movie {
 impl Movie {
     pub fn load(screen: (i32, i32), map: &str, generation: u64) -> Result<Self, String> {
         let catalog = super::pause_menu::installed_catalog()?;
-        let edit = crate::gameplay::map_info::find(&catalog, map).ok_or_else(|| format!("no mapinfo for {map}"))?;
+        let edit = crate::gameplay::map_info::loading_presentation(&catalog, map)
+            .ok_or_else(|| format!("no mapinfo for {map}"))?;
         let info = scope(&edit, "m_loadingInfo").ok_or("mapinfo has no loading presentation")?;
         let resource = atom(info, "m_iggyFile")
             .ok_or("loading presentation has no movie")?

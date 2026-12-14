@@ -1080,6 +1080,8 @@ impl WorldParticleState {
             .retirement_subtree(root)
             .ok_or("graph declaration subtree is unavailable")?;
         // 7becf0 starts each instance's actual receivers before LoadingEnd.
+        // Host: isolate unresolved subscriptions just as for usable and
+        // trigger receivers. Keep valid listeners in the same graph.
         for index in indices {
             let graph = self
                 .graphs
@@ -1087,15 +1089,15 @@ impl WorldParticleState {
                 .ok_or("graph generation is unavailable")?;
             self.start_usable_receivers(index, live)?;
             let (subscriptions, errors) = self.graphs.pickup_subscriptions(graph)?;
-            if !errors.is_empty() {
-                return Err(errors.join("; "));
+            for error in errors {
+                self.report(format!("{} pickup notification: {error}", self.graphs.owner(index)));
             }
             for (node, target) in subscriptions {
                 self.register_pickup_receiver(graph, node, target, live)?;
             }
             let (subscriptions, errors) = self.graphs.breakable_subscriptions(graph)?;
-            if !errors.is_empty() {
-                return Err(errors.join("; "));
+            for error in errors {
+                self.report(format!("{} breakable notification: {error}", self.graphs.owner(index)));
             }
             for (node, target) in subscriptions {
                 self.register_breakable_receiver(graph, node, target, live)?;

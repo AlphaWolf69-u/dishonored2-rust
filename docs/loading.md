@@ -83,6 +83,17 @@ separate question and is not established by this evidence.
 
 ## Rewrite loading flow
 
+For a direct high-chaos map launch, the loading UI first uses the exact mapinfo.
+The installed Bunker declaration names its low-chaos map for both routes and
+contains a shared mission summary and images. When both paths name the same
+low-chaos sibling and there is no exact match, the host uses that declaration
+for presentation only. Gameplay and transitions retain the requested map.
+
+When the host cannot resolve a graph notification input it reports the node
+and registers the other listeners. This applies to pickup and breakable
+notifications as well as usable and trigger notifications. Unresolved inputs
+such as GetSpecialLoot do not receive events.
+
 `app::launch` creates the window, renderer and shared application services first.
 `app::loading_screen` presents the installed startup background using the existing
 resident-image owner. Once that window can render, the UI worker loads the selected

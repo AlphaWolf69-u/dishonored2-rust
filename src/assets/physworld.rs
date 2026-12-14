@@ -394,16 +394,13 @@ pub fn parse(bytes: &[u8]) -> Result<PhysWorld, String> {
 /// Standalone model/blueprint `.hkx` resources carry their TYPE section inside
 /// TAG0 instead of referencing a separate TCM0 compendium.
 pub fn parse_hkx(bytes: &[u8]) -> Result<PhysWorld, String> {
-    let tag_offset = (4..=16)
-        .find(|&at| bytes.get(at + 4..at + 8) == Some(b"TAG0"))
-        .ok_or("standalone HKX has no TAG0 section")?;
-    let prefix_kind = bytes
-        .get(..4)
-        .and_then(|head| head.try_into().ok())
-        .map(u32::from_le_bytes);
-    if !matches!(prefix_kind, Some(0 | 2)) || bytes[4..tag_offset].iter().any(|&byte| byte != 0) {
-        return Err("unexpected HKX prefix".into());
+    // FUN_14008c9a0 reads a signed material count followed by the alias
+    // byte. The count belongs to the rigid body's material table. The
+    // inline Havok stream begins immediately after the five-byte header.
+    if bytes.get(4) != Some(&0) {
+        return Err("standalone HKX requires an inline shape".into());
     }
+    let tag_offset = 5;
     let tag = section(bytes, tag_offset)?;
     if tag.tag != *b"TAG0" || tag.end != bytes.len() {
         return Err("invalid standalone Havok tag file".into());

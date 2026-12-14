@@ -233,13 +233,30 @@ pub fn find(catalog: &Catalog, map: &str) -> Option<Arc<Fields>> {
     result
 }
 
+/// Host direct map launches can select a second chaos file even if the
+/// mission declaration names the same map for both routes (bunker).
+/// Share only presentation data, and only after an exact lookup failed.
+/// Never redirect the level, the gameplay map ID or mission transitions.
+pub fn loading_presentation(catalog: &Catalog, map: &str) -> Option<Arc<Fields>> {
+    find(catalog, map).or_else(|| {
+        let map = map.to_ascii_lowercase();
+        let stem = map.strip_suffix("_highchaos.map")?;
+        let sibling = format!("{stem}_lowchaos.map");
+        let edit = find(catalog, &sibling)?;
+        ["m_mapPath", "m_highChaosMapPath"]
+            .iter()
+            .all(|key| atom(&edit, key).is_some_and(|path| path.eq_ignore_ascii_case(&sibling)))
+            .then_some(edit)
+    })
+}
+
 /// The loaded map's loading info, looked up once per map (the game holds
 /// the decl as `m_mapInfo` from the map load).
 pub fn current_loading_info(catalog: &Catalog) -> Option<LoadingInfo> {
     let map = current_map()?;
     // Editable map-info declarations are always read through the scan.
     if catalog.has_overlay_declaration("generated/decls/mapinfo/") {
-        return find(catalog, &map).and_then(|edit| loading_info(&edit));
+        return loading_presentation(catalog, &map).and_then(|edit| loading_info(&edit));
     }
     let owner = cache(catalog);
     if let Some((cached, info)) = owner
@@ -252,7 +269,7 @@ pub fn current_loading_info(catalog: &Catalog) -> Option<LoadingInfo> {
             return info.clone();
         }
     }
-    let info = find(catalog, &map).and_then(|edit| loading_info(&edit));
+    let info = loading_presentation(catalog, &map).and_then(|edit| loading_info(&edit));
     *owner
         .loading
         .write()
