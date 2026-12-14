@@ -1262,7 +1262,7 @@ fn particle_view_inputs<'a>(
             .and_then(|sampler| images.get(&sampler.0))
             .map(|image| &image.sampler),
         direct: if draws.iter().any(|d| {
-            !d.material.distortion
+            !d.material.is_distortion()
                 && d.material
                     .option("fx/opt/use_lighting")
                     .is_ok_and(|v| v == 1 || v >= 3)

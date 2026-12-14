@@ -35,8 +35,7 @@ pub(super) fn snapshot_once(
         *ready_since = None;
         return;
     }
-    // Let exposure and texture residency settle after drawable materials exist,
-    // rather than counting shader-compilation time as rendered warmup.
+    // Let exposure and texture residency settle after materials become drawable.
     let since = ready_since.get_or_insert(time.elapsed_secs());
     if !*captured && time.elapsed_secs() - *since > 6.0 {
         *captured = true;

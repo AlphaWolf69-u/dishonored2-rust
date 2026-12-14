@@ -120,6 +120,7 @@ impl Library {
             .validate(&ir)
             .unwrap_or_else(|e| panic!("{name} {flags}: {e:?}"));
         Module {
+            sources: name.to_owned(),
             trusted: true,
             ir,
             info,
@@ -207,7 +208,7 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
     };
     let base =
         "VERTEX_OUTPUT_INSTANCE_INDEX VERTEX_POSITIONS VERTEX_UVS VERTEX_UVS_A DEPTH_PREPASS";
-    let main="MESH_PIPELINE VERTEX_NORMALS VERTEX_TANGENTS AREA_LIGHT_LUTS VIEW_PROJECTION_PERSPECTIVE SHADOW_FILTER_METHOD_HARDWARE_2X2";
+    let main="MESH_PIPELINE VERTEX_NORMALS VERTEX_TANGENTS AREA_LIGHT_LUTS VIEW_PROJECTION_NONSTANDARD SHADOW_FILTER_METHOD_GAUSSIAN";
     for color in ["", "VERTEX_COLORS"] {
         for skin in ["", "SKINNED", "SKINNED DH2_SKIN8"] {
             let joints = !skin.is_empty();
@@ -217,7 +218,7 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                     continue;
                 }
                 let shared = format!("{base} VERTEX_UVS_B {color} {inst}");
-                let depth = format!("{shared} PREPASS_PIPELINE");
+                let depth = format!("{shared} PREPASS_PIPELINE VIEW_PROJECTION_NONSTANDARD");
                 let dl = mesh_layout(true, joints, false, particles);
                 let layout = mesh_layout(false, joints, false, particles);
                 for hack in ["", "DH2_MODEL_DEPTH_HACK"] {
@@ -305,8 +306,6 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                                             "fragment",
                                             &layout,
                                         );
-                                    }
-                                    if extra == "DH2_SKIN" {
                                         emit(
                                             "probe",
                                             vs.clone(),
@@ -337,7 +336,17 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                                             ("full", "DH2_REFRACTION"),
                                             ("reduced", ""),
                                         ] {
-                                            emit("alpha_depth",vs.clone(),format!("{shared} {program} DH2_LOCAL_SHADOWS DH2_SURFACE_ENABLED DH2_ALPHA_DEPTH {refract}"),ep,&layout);
+                                            for discard in ["", "MAY_DISCARD"] {
+                                                emit(
+                                                    "alpha_depth",
+                                                    vs.clone(),
+                                                    format!(
+                                                        "{fs} DH2_ALPHA_DEPTH {refract} {discard}"
+                                                    ),
+                                                    ep,
+                                                    &layout,
+                                                );
+                                            }
                                         }
                                     }
                                 }
@@ -383,8 +392,12 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                             );
                             emit("decal", vs.clone(), fs, "fragment", &layout);
                             if fog.is_empty() {
-                                for ep in ["full", "reduced"] {
-                                    emit("alpha_depth",vs.clone(),format!("{flags} DH2_LOCAL_SHADOWS DH2_SURFACE_ENABLED DH2_ALPHA_DEPTH"),ep,&layout);
+                                for (ep, refract) in
+                                    [("full", ""), ("full", "DH2_REFRACTION"), ("reduced", "")]
+                                {
+                                    for discard in ["", "MAY_DISCARD"] {
+                                        emit("alpha_depth",vs.clone(),format!("{flags} DH2_LOCAL_SHADOWS DH2_SURFACE_ENABLED DH2_ALPHA_DEPTH {discard} {refract}"),ep,&layout);
+                                    }
                                 }
                             }
                         }

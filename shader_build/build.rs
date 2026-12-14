@@ -10,10 +10,13 @@ use std::{
 
 mod composed;
 mod inventory;
+#[path = "../src/rendering/particles/program.rs"]
+mod particle_program;
 #[path = "../src/rendering/bevy_backend/shader_sources.rs"]
 mod shader_sources;
 
 struct Module {
+    sources: String,
     trusted: bool,
     ir: naga::Module,
     info: ModuleInfo,
@@ -27,6 +30,7 @@ impl Module {
             .validate(&ir)
             .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(source)));
         Self {
+            sources: name.to_owned(),
             trusted: false,
             ir,
             info,
@@ -74,6 +78,7 @@ impl Module {
         options: &hlsl::Options,
         constants: &[(&str, u32)],
     ) -> Stage {
+        coverage::record(&self.sources, entry, constants);
         let stage = self.ir.entry_points[self.index(entry)].stage;
         let values: PipelineConstants = constants
             .iter()
@@ -322,6 +327,7 @@ fn main() {
     for (id, blob) in records {
         assert_eq!(library::find(&id), Some(blob.as_slice()));
     }
+    assert_eq!(library::shader_lookups(), (count, 0));
     println!(
         "cargo:warning={} D3D12 permutations, {count} verified shader records",
         rows.len()
@@ -329,16 +335,22 @@ fn main() {
 }
 
 fn pack(records: &BTreeMap<[u8; 32], Vec<u8>>) -> Vec<u8> {
+    // Distinct HLSL inputs can optimize to byte-identical DXIL. Keep all
+    // lookup keys, but store each distinct output once, in stable key order.
+    let index_size = 4 + records.len() * 40;
     let mut packed = (records.len() as u32).to_le_bytes().to_vec();
-    let mut offset = 4 + records.len() * 40;
-    for (id, bytes) in records {
-        packed.extend_from_slice(id);
-        packed.extend_from_slice(&u32::try_from(offset).unwrap().to_le_bytes());
-        offset += bytes.len();
-        packed.extend_from_slice(&u32::try_from(offset).unwrap().to_le_bytes());
-    }
-    for bytes in records.values() {
-        packed.extend_from_slice(bytes);
+    packed.resize(index_size, 0);
+    let mut ranges = std::collections::HashMap::new();
+    for (i, (id, bytes)) in records.iter().enumerate() {
+        let (start, end) = ranges.entry(bytes.as_slice()).or_insert_with(|| {
+            let start = u32::try_from(packed.len()).unwrap();
+            packed.extend_from_slice(bytes);
+            (start, u32::try_from(packed.len()).unwrap())
+        });
+        let at = 4 + 40 * i;
+        packed[at..at + 32].copy_from_slice(id);
+        packed[at + 32..at + 36].copy_from_slice(&start.to_le_bytes());
+        packed[at + 36..at + 40].copy_from_slice(&end.to_le_bytes());
     }
     packed
 }

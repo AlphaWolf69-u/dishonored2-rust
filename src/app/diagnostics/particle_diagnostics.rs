@@ -69,7 +69,7 @@ pub(super) fn write(world: &World, eye: [f32; 3], report: &mut String) {
                 }) || system
                     .materials
                     .values()
-                    .any(|material| material.scrolling_water);
+                    .any(|material| material.is_scrolling_water());
                 relevant.then_some((
                     distance(eye, publication.pose.position),
                     slot,
@@ -133,7 +133,7 @@ pub(super) fn write(world: &World, eye: [f32; 3], report: &mut String) {
     for draw in draws.iter().chain(opaque).filter(|draw| {
         draw.mesh.is_none()
             && draw.strip.is_empty()
-            && (draw.material.scrolling_water
+            && (draw.material.is_scrolling_water()
                 || relevant_materials.contains(draw.material.name.as_str()))
     }) {
         for instance in &draw.instances {
@@ -162,7 +162,7 @@ pub(super) fn write(world: &World, eye: [f32; 3], report: &mut String) {
             })
         });
         let _ = writeln!(report, "  draw frame={frame} material={} scrolling_water={} grid={} centre={:?} axes={:?} corners={corners:?} base_uv={:?} packed_uv={word:08x} same_frame_time={time:?} opacity_pan={:?} disto1_pan={:?} disto2_pan={:?} clip={:?}",
-            draw.material.name, draw.material.scrolling_water, draw.grid_level, instance.position, instance.axes,
+            draw.material.name, draw.material.is_scrolling_water(), draw.grid_level, instance.position, instance.axes,
             [uv(0.,0.),uv(1.,0.),uv(0.,1.),uv(1.,1.)], draw.material.uniform("opacity_PanningSpeed"),
             draw.material.uniform("disto1_PanningSpeed"), draw.material.uniform("disto2_PanningSpeed"), draw.clip_plane);
     }

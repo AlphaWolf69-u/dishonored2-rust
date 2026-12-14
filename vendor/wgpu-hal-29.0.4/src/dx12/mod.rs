@@ -1205,7 +1205,7 @@ pub struct ShaderModule {
 impl crate::DynShaderModule for ShaderModule {}
 
 mod library;
-pub use library::install_shaders;
+pub use library::{install_shaders, shader_lookups};
 
 pub(super) struct CompiledShader(alloc::borrow::Cow<'static, [u8]>);
 

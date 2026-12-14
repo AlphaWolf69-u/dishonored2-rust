@@ -1,5 +1,6 @@
 //! Installed particle/add_default inputs and specialization defaults. Texture
 //! image programs resolve through the same archive path as other materials.
+use super::program::Program;
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
@@ -110,26 +111,7 @@ pub struct ParticleTranslucencyMaterial {
 
 pub struct ParticleMaterial {
     pub name: String,
-    pub distortion: bool,
-    /// `particle/scrolling_water` uses its own texture and normal evaluation.
-    pub scrolling_water: bool,
-    /// `particle/liquid`: flow-mapped opacity through a lookup ramp, BC5
-    /// normals distorting the diffuse UV, an optional screen reflexion map;
-    /// unlit and unfogged.
-    pub liquid: bool,
-    /// `particle/dissolve`: distorted opacity through the lookup_fire ramp,
-    /// alpha from the alpha_Adjust smoothstep; fully fogged.
-    pub dissolve: bool,
-    /// `particle/fire`: fire ball, light and smoke masks through the
-    /// lookup_fire (and optional lookup_light) ramps, normal-distorted;
-    /// unlit and fully fogged.
-    pub fire: bool,
-    /// `particle/add_liquid`: thresholded sum of two panned distortion
-    /// layers, fog-seeded panning and per-pixel fog.
-    pub add_liquid: bool,
-    /// `particle/water` and `particle/blood` (the same fragment): opacity
-    /// thresholds, a banded normal and normal-distorted diffuse.
-    pub water: bool,
+    pub program: Program,
     /// 1402d5210 derives the mask variant from MAIN only when no distinct
     /// authored masking program is present. Such programs need their own owner.
     pub masking_uses_main: bool,
@@ -148,6 +130,12 @@ pub struct ParticleMaterial {
     pub lighting: Option<ParticleLightingMaterial>,
 }
 impl ParticleMaterial {
+    pub fn is_distortion(&self) -> bool {
+        self.program == Program::Distortion
+    }
+    pub fn is_scrolling_water(&self) -> bool {
+        self.program == Program::ScrollingWater
+    }
     pub fn option(&self, name: &str) -> Result<i32, String> {
         self.options
             .get(&name.to_ascii_lowercase())
@@ -189,28 +177,21 @@ impl ParticleMaterial {
             .ok_or_else(|| format!("particle material absent: {path}"))?;
         let program = crate::material::authored_program_override(&bytes, "mainProgram")
             .ok_or_else(|| format!("particle main program absent: {name}"))?;
-        let distortion = program.eq_ignore_ascii_case("particle/dist_blur");
-        let scrolling_water = program.eq_ignore_ascii_case("particle/scrolling_water");
-        let liquid = program.eq_ignore_ascii_case("particle/liquid");
-        let dissolve = program.eq_ignore_ascii_case("particle/dissolve");
-        let fire = program.eq_ignore_ascii_case("particle/fire");
-        let add_liquid = program.eq_ignore_ascii_case("particle/add_liquid");
-        let water = program.eq_ignore_ascii_case("particle/water")
-            || program.eq_ignore_ascii_case("particle/blood");
+        let kind = Program::NAMES
+            .iter()
+            .find(|(name, _)| program.eq_ignore_ascii_case(name))
+            .map(|&(_, p)| p)
+            .ok_or_else(|| format!("particle program {program} is not connected"))?;
+        let distortion = kind == Program::Distortion;
+        let scrolling_water = kind == Program::ScrollingWater;
+        let liquid = kind == Program::Liquid;
+        let dissolve = kind == Program::Dissolve;
+        let fire = kind == Program::Fire;
+        let add_liquid = kind == Program::AddLiquid;
+        let water = kind == Program::Water;
         let masking_uses_main =
             crate::material::authored_program_override(&bytes, "maskingProgram")
                 .is_none_or(|masking| masking.eq_ignore_ascii_case(&program));
-        if !distortion
-            && !scrolling_water
-            && !liquid
-            && !dissolve
-            && !fire
-            && !add_liquid
-            && !water
-            && !program.eq_ignore_ascii_case("particle/add_default")
-        {
-            return Err(format!("particle program {program} is not connected"));
-        }
         let definition = library
             .definition(program.as_bytes())?
             .ok_or("particle program definition absent")?;
@@ -369,7 +350,7 @@ impl ParticleMaterial {
         // The rewrite connects the opaque zPrePass/colour programs of the
         // water programs (particle/blood) with pixel lighting, and of the
         // unlit particle/liquid.
-        if opaque && !(liquid || (water && options["fx/opt/use_lighting"] == 1)) {
+        if opaque && !kind.supports_opaque(options["fx/opt/use_lighting"].clamp(0, 3) as u8) {
             return Err(format!(
                 "opaque particle program {program} is not connected: {name}"
             ));
@@ -815,13 +796,7 @@ impl ParticleMaterial {
         }
         Ok(Self {
             name: name.to_owned(),
-            distortion,
-            scrolling_water,
-            liquid,
-            dissolve,
-            fire,
-            add_liquid,
-            water,
+            program: kind,
             masking_uses_main,
             opaque,
             state,

@@ -13,6 +13,8 @@ use bevy::{
 use hashbrown::HashMap;
 
 use super::fog_objects::FogObjectParameters;
+pub use crate::rendering::particles::program::ParticlePhase;
+use crate::rendering::particles::program::{Program, Variant};
 use crate::rendering::particles::{
     geometry::SpriteGrid, material::ParticleMaterial, ParticleInstance,
 };
@@ -165,7 +167,7 @@ impl MaterialParameters {
             .lighting
             .as_ref()
             .and_then(|lighting| lighting.pixel.as_ref());
-        let (liquid, liquid_options) = if source.liquid {
+        let (liquid, liquid_options) = if source.program == Program::Liquid {
             let reflexion = option("fx/opt/use_reflexion")?;
             let (reflx, rflx) = if reflexion != 0 {
                 (
@@ -201,7 +203,7 @@ impl MaterialParameters {
         } else {
             ([Vec4::ZERO; 3], UVec4::ZERO)
         };
-        let (dissolve, dissolve_options) = if source.dissolve {
+        let (dissolve, dissolve_options) = if source.program == Program::Dissolve {
             let adjust = source.uniform("alpha_Adjust")?;
             (
                 Vec4::new(scalar("distoStrength")?, adjust[0], adjust[1], adjust[2]),
@@ -215,7 +217,7 @@ impl MaterialParameters {
         } else {
             (Vec4::ZERO, UVec4::ZERO)
         };
-        let (fire, fire_options) = if source.fire {
+        let (fire, fire_options) = if source.program == Program::Fire {
             let smoke = source.uniform("fire_smoke_color")?;
             (
                 [
@@ -232,7 +234,7 @@ impl MaterialParameters {
         } else {
             ([Vec4::ZERO; 2], UVec4::ZERO)
         };
-        let (add_liquid, add_liquid_options) = if source.add_liquid {
+        let (add_liquid, add_liquid_options) = if source.program == Program::AddLiquid {
             let strength = source.uniform("distoStrength")?;
             (
                 Vec4::new(strength[0], strength[1], scalar("liquid_Threshold")?, 0.),
@@ -246,7 +248,7 @@ impl MaterialParameters {
         } else {
             (Vec4::ZERO, UVec4::ZERO)
         };
-        let (water, water_thresholds, water_options) = if source.water {
+        let (water, water_thresholds, water_options) = if source.program == Program::Water {
             (
                 Vec4::new(
                     scalar("liquid_Threshold")?,
@@ -277,14 +279,14 @@ impl MaterialParameters {
             fire_options,
             add_liquid,
             add_liquid_options,
-            distortion_fog: if source.distortion || source.add_liquid {
+            distortion_fog: if source.is_distortion() || source.program == Program::AddLiquid {
                 Vec4::new(
                     scalar("fogStart")?,
                     scalar("fogEnd")?,
                     scalar("fogScale")?,
                     0.,
                 )
-            } else if source.scrolling_water {
+            } else if source.is_scrolling_water() {
                 Vec4::new(0., 0., 0., scalar("liquid_Disto_amount")?)
             } else {
                 Vec4::ZERO
@@ -426,7 +428,7 @@ impl MaterialParameters {
                 scalar("radial_RampPow")?,
                 scalar("fx/auto_exposure_amount")?,
                 scalar("particleFogScatterPower")?,
-                if source.distortion {
+                if source.is_distortion() {
                     option("fx/opt/distblur_constant_offset")? as f32
                 } else {
                     0.
@@ -458,20 +460,6 @@ impl MaterialParameters {
             ),
         })
     }
-}
-
-/// Which program of a particle material a GPU material specializes.
-/// The ordinary FX pass draws isAlpha materials; a non-isAlpha (blend ONE
-/// ZERO) material is a model surface drawn in the world zPrePass and the
-/// opaque colour pass (1401fbad0 publishes particle renderers as dynamic
-/// model surfaces), as the original's capture shows: GREATER_EQUAL depth
-/// writes in the prepass, then an EQUAL depth test without writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ParticlePhase {
-    Colour,
-    Masking,
-    OpaqueDepth,
-    OpaqueColour,
 }
 
 /// 1402fcff0's per-model zPrePass partition for a particle surface. The FX
@@ -626,20 +614,7 @@ pub(super) struct ParticlePrograms {
     shader: ShaderModule,
     /// The zPrePass programs use only the view and material groups.
     depth_layout: PipelineLayout,
-    pipelines: HashMap<
-        (
-            crate::render_state::RenderState,
-            bool,
-            bool,
-            bool,
-            bool,
-            i32,
-            u8,
-            ParticlePhase,
-            bool,
-        ),
-        RenderPipeline,
-    >,
+    pipelines: HashMap<(crate::render_state::RenderState, Variant), RenderPipeline>,
 }
 impl ParticlePrograms {
     fn new(device: &RenderDevice, formats: (TextureFormat, TextureFormat)) -> Self {
@@ -1394,7 +1369,7 @@ impl ParticlePass {
                 // (2), fire_smoke (3), lookup_light (4), lookup_fire (5).
                 BindGroupEntry {
                     binding: 1,
-                    resource: BindingResource::TextureView(if source.fire {
+                    resource: BindingResource::TextureView(if source.program == Program::Fire {
                         views.get("fx/fire_ball").unwrap_or(opacity)
                     } else {
                         opacity
@@ -1404,9 +1379,9 @@ impl ParticlePass {
                     binding: 2,
                     resource: BindingResource::TextureView(
                         views
-                            .get(if source.fire {
+                            .get(if source.program == Program::Fire {
                                 "fx/fire_light"
-                            } else if source.liquid {
+                            } else if source.program == Program::Liquid {
                                 "fx/flowmap"
                             } else {
                                 "fx/disto1"
@@ -1418,7 +1393,7 @@ impl ParticlePass {
                     binding: 3,
                     resource: BindingResource::TextureView(
                         views
-                            .get(if source.fire {
+                            .get(if source.program == Program::Fire {
                                 "fx/fire_smoke"
                             } else {
                                 "fx/disto2"
@@ -1430,7 +1405,7 @@ impl ParticlePass {
                     binding: 4,
                     resource: BindingResource::TextureView(
                         views
-                            .get(if source.fire {
+                            .get(if source.program == Program::Fire {
                                 "fx/lookup_light"
                             } else {
                                 "fx/diffuse"
@@ -1442,11 +1417,15 @@ impl ParticlePass {
                     binding: 5,
                     resource: BindingResource::TextureView(
                         views
-                            .get(if source.dissolve || source.fire {
-                                "fx/lookup_fire"
-                            } else {
-                                "fx/lookup"
-                            })
+                            .get(
+                                if source.program == Program::Dissolve
+                                    || source.program == Program::Fire
+                                {
+                                    "fx/lookup_fire"
+                                } else {
+                                    "fx/lookup"
+                                },
+                            )
                             .unwrap_or(opacity),
                     ),
                 },
@@ -1489,10 +1468,10 @@ impl ParticlePass {
                     resource: BindingResource::TextureView(
                         views
                             .get(
-                                if source.scrolling_water
-                                    || source.liquid
-                                    || source.water
-                                    || source.fire
+                                if source.is_scrolling_water()
+                                    || source.program == Program::Liquid
+                                    || source.program == Program::Water
+                                    || source.program == Program::Fire
                                 {
                                     "fx/normals"
                                 } else {
@@ -1558,7 +1537,7 @@ impl ParticlePass {
                     binding: 11,
                     resource: BindingResource::TextureView(
                         views
-                            .get(if source.liquid {
+                            .get(if source.program == Program::Liquid {
                                 "fx/reflexion"
                             } else {
                                 "fx/macrouvmap"
@@ -1582,7 +1561,7 @@ impl ParticlePass {
                     binding: 10,
                     resource: BindingResource::TextureView(
                         views
-                            .get(if source.liquid {
+                            .get(if source.program == Program::Liquid {
                                 "fx/liquid_mask"
                             } else {
                                 "fx/opacity_scroll_mask"
@@ -1694,19 +1673,13 @@ impl ParticlePass {
                 source.name
             ));
         }
-        if opaque && !(source.water || source.liquid) {
-            return Err(format!(
-                "opaque particle zPrePass is connected for the water and liquid programs only: {}",
-                source.name
-            ));
-        }
-        if masking && (!source.masking_uses_main || source.distortion) {
+        if masking && (!source.masking_uses_main || source.is_distortion()) {
             return Err(format!(
                 "particle masking program requires separate preparation: {}",
                 source.name
             ));
         }
-        let accumulation = accumulation && !source.distortion;
+        let accumulation = accumulation && !source.is_distortion();
         let mut resolved = MaterialParameters::resolve(&source)?;
         match phase {
             ParticlePhase::OpaqueDepth => resolved.alpha_test = self.opaque_alpha_tests[0],
@@ -1723,33 +1696,30 @@ impl ParticlePass {
             &parameters,
             anisotropic_sampler,
         )?;
-        let lighting_mode =
-            if source.distortion || source.liquid || source.dissolve || source.add_liquid {
-                0
-            } else {
-                source.option("fx/opt/use_lighting")?.min(3)
-            };
-        let water_options = if source.scrolling_water {
+        let lighting_mode = source
+            .option("fx/opt/use_lighting")?
+            .clamp(0, i32::from(source.program.lighting_limit())) as u8;
+        let water_options = if source.is_scrolling_water() {
             u8::from(source.option("fx/opt/water_alpha_mask_spec")? != 0)
                 | (u8::from(source.option("fx/opt/use_mesh")? != 0) << 1)
         } else {
             0
         };
-        let pipeline_key = (
-            state,
-            accumulation,
-            source.distortion,
-            source.scrolling_water,
-            source.liquid,
+        let variant = Variant::new(
+            source.program,
             lighting_mode,
-            water_options
-                | (u8::from(source.dissolve) << 2)
-                | (u8::from(source.add_liquid) << 3)
-                | (u8::from(source.water) << 4)
-                | (u8::from(source.fire) << 5),
+            water_options,
             phase,
+            accumulation,
             strip,
-        );
+        )
+        .ok_or_else(|| {
+            format!(
+                "unsupported particle combination for {} in {phase:?}",
+                source.name
+            )
+        })?;
+        let pipeline_key = (state, variant);
         self.pipeline_requests += 1;
         let pipeline = if let Some(pipeline) = self.programs.pipelines.get(&pipeline_key) {
             pipeline.clone()
@@ -1758,7 +1728,7 @@ impl ParticlePass {
             let formats = [
                 if masking {
                     TextureFormat::R8Unorm
-                } else if accumulation || source.distortion {
+                } else if accumulation || source.is_distortion() {
                     TextureFormat::Rgba16Float
                 } else {
                     self.colour_format
@@ -1794,35 +1764,9 @@ impl ParticlePass {
                 );
             }
             let (front_face, cull_mode) = super::shadow_pipeline::shadow_mesh_raster(&state, false);
-            let constants = [
-                ("particle_lighting_mode", f64::from(lighting_mode)),
-                (
-                    "particle_distortion_mode",
-                    f64::from(u32::from(source.distortion)),
-                ),
-                (
-                    "particle_scrolling_water",
-                    f64::from(u32::from(source.scrolling_water)),
-                ),
-                ("particle_liquid", f64::from(u32::from(source.liquid))),
-                ("particle_dissolve", f64::from(u32::from(source.dissolve))),
-                (
-                    "particle_add_liquid",
-                    f64::from(u32::from(source.add_liquid)),
-                ),
-                ("particle_fire", f64::from(u32::from(source.fire))),
-                ("particle_water", f64::from(u32::from(source.water))),
-                (
-                    "particle_water_alpha_mask_spec",
-                    f64::from(u32::from(water_options & 1 != 0)),
-                ),
-                (
-                    "particle_water_mesh",
-                    f64::from(u32::from(water_options & 2 != 0)),
-                ),
-                ("particle_masking", f64::from(u32::from(masking))),
-                ("particle_opaque", f64::from(u32::from(opaque))),
-            ];
+            let constants = variant
+                .constants()
+                .map(|(key, value)| (key, f64::from(value)));
             // Vertex format 4 (1402d0dc0 list +0x178).
             let strip_attributes = [
                 VertexAttribute {
@@ -1877,12 +1821,7 @@ impl ParticlePass {
                     }),
                     vertex: RawVertexState {
                         module: &self.programs.shader,
-                        entry_point: Some(match (strip, phase == ParticlePhase::OpaqueDepth) {
-                            (true, true) => "particle_strip_depth_vertex",
-                            (true, false) => "particle_strip_vertex",
-                            (false, true) => "particle_depth_vertex",
-                            (false, false) => "particle_vertex",
-                        }),
+                        entry_point: Some(variant.vertex()),
                         compilation_options: PipelineCompilationOptions {
                             constants: &constants,
                             ..default()
@@ -1891,15 +1830,7 @@ impl ParticlePass {
                     },
                     fragment: Some(RawFragmentState {
                         module: &self.programs.shader,
-                        entry_point: Some(if phase == ParticlePhase::OpaqueDepth {
-                            "particle_depth_fragment"
-                        } else if source.distortion {
-                            "particle_distortion_fragment"
-                        } else if accumulation {
-                            "particle_accumulation_fragment"
-                        } else {
-                            "particle_fragment"
-                        }),
+                        entry_point: Some(variant.fragment()),
                         compilation_options: PipelineCompilationOptions {
                             constants: &constants,
                             ..default()
@@ -1973,7 +1904,7 @@ impl ParticlePass {
                 continue;
             }
             let mut transparency = transparencies.get(material.state)?;
-            if material.distortion {
+            if material.is_distortion() {
                 transparency.mode = 0;
             }
             // Trail materials also get their strip pipelines before play.
@@ -2025,7 +1956,7 @@ impl ParticlePass {
         input: ParticleViewInputs<'_>,
         draws: &[ParticleDraw],
     ) -> Result<(), String> {
-        if !draws.iter().any(|draw| !draw.material.distortion) {
+        if !draws.iter().any(|draw| !draw.material.is_distortion()) {
             // 31dce0 composites the alpha list whenever it drew, with or
             // without particles.
             if let Some(targets) = input.alpha_list.as_ref().filter(|t| t.drawn) {
@@ -2411,16 +2342,17 @@ impl ParticlePass {
         let accumulation = phase == ParticlePhase::Colour
             && draws
                 .iter()
-                .find(|draw| !draw.material.distortion)
+                .find(|draw| !draw.material.is_distortion())
                 .is_some_and(|draw| draw.transparency.mode != 0);
         let models_drawn =
             phase == ParticlePhase::Colour && input.alpha_list.as_ref().is_some_and(|t| t.drawn);
-        if models_drawn && !accumulation && draws.iter().any(|draw| !draw.material.distortion) {
+        if models_drawn && !accumulation && draws.iter().any(|draw| !draw.material.is_distortion())
+        {
             return Err("particle and model alpha lists disagree on r_OIT".into());
         }
         if phase == ParticlePhase::Colour
             && draws.iter().any(|draw| {
-                !draw.material.distortion && (draw.transparency.mode != 0) != accumulation
+                !draw.material.is_distortion() && (draw.transparency.mode != 0) != accumulation
             })
         {
             return Err("particle transparency mode changed within a frame".into());
@@ -2490,7 +2422,7 @@ impl ParticlePass {
             .unwrap_or(([0.; 3], [0.; 3]));
         let mut inverse_game = Mat4::IDENTITY.to_cols_array_2d();
         if draws.iter().any(|draw| {
-            draw.material.distortion
+            draw.material.is_distortion()
                 || draw
                     .material
                     .lighting
@@ -2889,7 +2821,7 @@ impl ParticlePass {
         let mut previous_indices: Option<&Buffer> = None;
         for draw in draws {
             let strip = draw.strip.len() as u32;
-            if draw.material.distortion || (masking && !(draw.masking_factor > 0.0)) {
+            if draw.material.is_distortion() || (masking && !(draw.masking_factor > 0.0)) {
                 first += draw.instances.len() as u32;
                 strip_first += strip;
                 continue;
@@ -2947,7 +2879,7 @@ impl ParticlePass {
         if phase == ParticlePhase::Colour && !self.reported_mesh_submission {
             let meshes = draws
                 .iter()
-                .filter(|draw| draw.mesh.is_some() && !draw.material.distortion)
+                .filter(|draw| draw.mesh.is_some() && !draw.material.is_distortion())
                 .collect::<Vec<_>>();
             if !meshes.is_empty() {
                 bevy::log::info!(
@@ -2971,7 +2903,8 @@ impl ParticlePass {
                 .unwrap()
                 .record_resolve(device, queue, encoder, &input, targets)?;
         }
-        if phase == ParticlePhase::Colour && draws.iter().any(|draw| draw.material.distortion) {
+        if phase == ParticlePhase::Colour && draws.iter().any(|draw| draw.material.is_distortion())
+        {
             if self
                 .distortion
                 .as_ref()
@@ -3051,7 +2984,7 @@ impl ParticlePass {
             for draw in draws {
                 let count = draw.instances.len() as u32;
                 let strip = draw.strip.len() as u32;
-                if draw.material.distortion && strip != 0 {
+                if draw.material.is_distortion() && strip != 0 {
                     let material = prepared_material(
                         &self.materials,
                         &draw.material.name,
@@ -3072,7 +3005,7 @@ impl ParticlePass {
                             .slice(u64::from(strip_first) * 40..),
                     );
                     pass.draw(0..strip, first..first + 1);
-                } else if draw.material.distortion {
+                } else if draw.material.is_distortion() {
                     let level = draw.grid_level.min(5) as usize;
                     let material = prepared_material(
                         &self.materials,

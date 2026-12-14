@@ -1,8 +1,20 @@
 //! Immutable, sorted DXIL library shared by every D3D12 device.
-use std::sync::OnceLock;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    OnceLock,
+};
 type Id = [u8; 32];
 const ROW: usize = 40;
 static SHADERS: OnceLock<&'static [u8]> = OnceLock::new();
+
+// Only accessed during PSO construction or session diagnostics, never on a draw.
+static HITS: AtomicUsize = AtomicUsize::new(0);
+static MISSES: AtomicUsize = AtomicUsize::new(0);
+
+/// Embedded bytecode lookups, counted per stage across all devices.
+pub fn shader_lookups() -> (usize, usize) {
+    (HITS.load(Ordering::Relaxed), MISSES.load(Ordering::Relaxed))
+}
 
 pub fn shader_id(stage: &str, entry: &str, source: &str) -> Id {
     let mut hash = blake3::Hasher::new();
@@ -22,6 +34,15 @@ fn count(bytes: &[u8]) -> usize {
     u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize
 }
 pub(super) fn find(id: &Id) -> Option<&'static [u8]> {
+    let result = lookup(id);
+    if result.is_some() {
+        HITS.fetch_add(1, Ordering::Relaxed);
+    } else {
+        MISSES.fetch_add(1, Ordering::Relaxed);
+    }
+    result
+}
+fn lookup(id: &Id) -> Option<&'static [u8]> {
     let bytes = *SHADERS.get()?;
     let mut range = 0..count(bytes);
     while !range.is_empty() {

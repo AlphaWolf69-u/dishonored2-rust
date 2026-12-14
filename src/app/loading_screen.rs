@@ -1406,6 +1406,11 @@ fn gpu_ready(
     }
     if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
         eprintln!("LOAD pipeline inventory: {}", pipelines.pipelines().count());
+        #[cfg(target_os = "windows")]
+        {
+            let (hits, misses) = wgpu_hal::dx12::shader_lookups();
+            eprintln!("LOAD embedded D3D12 stage lookups hits={hits} misses={misses}");
+        }
     }
     state.0.store(2, Ordering::Release);
     crate::loading::complete(GPU_GATE);

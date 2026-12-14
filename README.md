@@ -29,8 +29,7 @@ source/      the rewrite source the launcher builds
 cache/ logs/ build output, session and build logs
 ```
 
-Building needs Rust and the Visual Studio C++ build tools; the launcher detects
-them and offers to install them. Choose the game folder if it is not found
+Building needs Rust, the Visual Studio C++ build tools and the Windows SDK with DXC. Choose the game folder if it is not found
 (any store's installation). Settings and saves are separate from the original
 game's; **Import saves…** and **Import config…** copy them in on request.
 
@@ -108,11 +107,12 @@ To override discovery, set `DH2_GAME_BASE` to the installed game's `base` direct
 An invalid override reports an error. The tools can list archive resource names;
 their optional extraction command is for research, not a launch prerequisite.
 
-Windows launches use DirectX 12 by default. `WGPU_BACKEND=vulkan` selects the
-Vulkan backend explicitly. DirectX shader compilation prefers an installed DXC
-compiler beside the executable, on PATH, or in the Windows SDK; an SDK is not a
-launch requirement. `WGPU_DX12_COMPILER=Fxc` retains the FXC fallback explicitly.
-No compiler DLLs or game executables are copied by the launcher.
+Windows uses DirectX 12 with Shader Model 6.0 or newer. Building the game
+requires the Windows SDK's `dxc.exe`, `dxcompiler.dll` and `dxil.dll`. The
+build searches PATH and the installed SDKs. The executable contains its
+own DXIL library and needs no SDK or external shader cache to run.
+See [shader builds](docs/architecture.md#d3d12-shader-builds) for the
+inventory and how to add a program.
 
 Sunlight caster depth uses the game's authored area ranges by default.
 Set `DH2_SUN_SHADOW_MIN_EXTENT=150` to extend short ranges to at least 150 metres;
@@ -182,9 +182,6 @@ shadow cost. A value of `0` also selects the authored ranges.
 - `DH2_DEBUG_GPU_CAPTURE_SECONDS=<s>` under `renderdoccmd capture` records the
   first frame after that many seconds through wgpu's graphics-debugger API
   (RenderDoc's own trigger misses the D3D12 swapchain).
-- `DH2_TRACE_LIGHT_COMPONENT` attributes forward lighting cost: 5 returns
-  base colour, 2 keeps only the sun, 9 omits local shadow queries, 10 omits
-  opaque area lights.
 
 Exact shadow-query reuse, compact world-shadow constants, unchanged local
 atlas reuse, mesh allocation metadata reuse and prepared shadow record reuse

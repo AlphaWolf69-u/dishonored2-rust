@@ -476,7 +476,7 @@ impl ParticleSystem {
                     continue;
                 }
                 let mut transparency = context.transparency.get(material.state)?;
-                if material.distortion {
+                if material.is_distortion() {
                     transparency.mode = 0;
                 }
                 let (state, stencil_reference, list) =
@@ -584,7 +584,7 @@ impl ParticleSystem {
                     continue;
                 }
                 let mut transparency = context.transparency.get(material.state)?;
-                if material.distortion {
+                if material.is_distortion() {
                     transparency.mode = 0;
                 }
                 let (state, stencil_reference, list) =
@@ -631,7 +631,7 @@ impl ParticleSystem {
                     continue;
                 }
                 let mut transparency = context.transparency.get(material.state)?;
-                if material.distortion {
+                if material.is_distortion() {
                     transparency.mode = 0;
                 }
                 let (state, stencil_reference, list) =
@@ -689,7 +689,7 @@ impl ParticleSystem {
                 continue;
             }
             let mut transparency = context.transparency.get(material.state)?;
-            if material.distortion {
+            if material.is_distortion() {
                 transparency.mode = 0;
             }
             let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
@@ -745,7 +745,7 @@ impl ParticleSystem {
                 continue;
             }
             let mut transparency = context.transparency.get(material.state)?;
-            if material.distortion {
+            if material.is_distortion() {
                 transparency.mode = 0;
             }
             let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
@@ -810,7 +810,7 @@ impl ParticleSystem {
                 continue;
             }
             let mut transparency = context.transparency.get(material.state)?;
-            if material.distortion {
+            if material.is_distortion() {
                 transparency.mode = 0;
             }
             let (state, stencil_reference, list) = self.surface_route(material, &mut transparency);
@@ -1229,7 +1229,7 @@ impl ParticleSystem {
         super::particle_pass::ParticleList,
     ) {
         use super::particle_pass::ParticleList;
-        if !material.distortion && !material.opaque {
+        if !material.is_distortion() && !material.opaque {
             if self.water_flags & 2 != 0 {
                 transparency.mode = 0;
                 return (

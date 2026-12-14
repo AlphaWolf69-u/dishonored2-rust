@@ -5,11 +5,14 @@ fn windows_sdk_root() -> Option<PathBuf> {
 }
 fn compiler_in(directory: &Path) -> Option<PathBuf> {
     let compiler = directory.join("dxc.exe");
-    (compiler.is_file() && directory.join("dxil.dll").is_file()).then_some(compiler)
+    (compiler.is_file()
+        && directory.join("dxcompiler.dll").is_file()
+        && directory.join("dxil.dll").is_file())
+    .then_some(compiler)
 }
 
 pub(super) fn installed_dxc() -> Option<PathBuf> {
-    // Allow ordinary deployment beside the executable and developer PATHs.
+    // The Windows SDK or a packaged developer toolchain supplies DXC.
     let paths = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_owned))
@@ -110,8 +113,18 @@ pub(super) fn compile(
     records: &std::collections::BTreeMap<String, super::Stage>,
     target: &Path,
 ) -> std::collections::BTreeMap<[u8; 32], Vec<u8>> {
+    for key in ["WindowsSdkDir", "PATH"] {
+        println!("cargo:rerun-if-env-changed={key}");
+    }
     let compiler = installed_dxc().expect("Install the Windows SDK with dxc.exe or add it to PATH");
     let mut stamp = blake3::Hasher::new();
+    const MODEL: &str = "6_0";
+    const FLAGS: &[&str] = &["-HV", "2018", "-no-warnings", "-Ges"];
+    stamp.update(MODEL.as_bytes());
+    for flag in FLAGS {
+        stamp.update(flag.as_bytes());
+        stamp.update(&[0]);
+    }
     for file in ["dxc.exe", "dxcompiler.dll", "dxil.dll"] {
         let path = compiler.with_file_name(file);
         println!("cargo:rerun-if-changed={}", path.display());
@@ -140,17 +153,9 @@ pub(super) fn compile(
                     let input = path.with_extension("hlsl");
                     fs::write(&input, &stage.source).unwrap();
                     let output = Command::new(&compiler)
-                        .args([
-                            "-T",
-                            &format!("{}_6_0", stage.kind),
-                            "-E",
-                            &stage.entry,
-                            "-HV",
-                            "2018",
-                            "-no-warnings",
-                            "-Ges",
-                            "-Fo",
-                        ])
+                        .args(["-T", &format!("{}_{MODEL}", stage.kind), "-E", &stage.entry])
+                        .args(FLAGS)
+                        .arg("-Fo")
                         .arg(&path)
                         .arg(&input)
                         .output()

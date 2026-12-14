@@ -9,6 +9,7 @@ pub mod image_resources;
 pub mod material;
 pub mod mesh_publication;
 pub mod publication;
+pub mod program;
 pub mod transparency;
 pub mod view;
 pub mod visibility;

@@ -404,14 +404,14 @@ fn passes(i: &mut Inventory) {
         .join("\n");
     i.pair(
         "sky",
-        &Module::parse("sky", &format!("{}\n{sky}", source("sky_mask"))),
+        &Module::parse("sky_mask", &format!("{}\n{sky}", source("sky_mask"))),
         "sky_mask_vertex",
         "sky_mask_fragment",
         "bd/ttttts",
     );
     for host in [true, false] {
         let m = Module::parse(
-            "camera_alpha",
+            "camera_alpha_composite",
             &shader_sources::camera_alpha(&source("glass_distortion camera_alpha_composite"), host),
         );
         i.pair("camera_alpha", &m, "alpha_vertex", "alpha_fragment", "auto");
@@ -464,69 +464,28 @@ fn particles(i: &mut Inventory) {
         "-".repeat(161),
         lighting.into_iter().collect::<String>()
     );
-    for kind in [
-        "default",
-        "fire",
-        "water",
-        "liquid",
-        "scrolling_water",
-        "distortion",
-        "dissolve",
-        "add_liquid",
-    ] {
-        let max_light = if matches!(kind, "distortion" | "liquid" | "dissolve" | "add_liquid") {
-            0
-        } else {
-            3
-        };
-        let max_water = if kind == "scrolling_water" { 3 } else { 0 };
-        for light in 0..=max_light {
-            for water in 0..=max_water {
-                for phase in ["direct", "accumulation", "mask", "depth", "opaque"] {
-                    let opaque = matches!(phase, "depth" | "opaque");
-                    if opaque && !(kind == "liquid" || kind == "water") {
-                        continue;
-                    }
-                    if kind == "distortion" && phase != "direct" {
-                        continue;
-                    }
-                    let defs = [
-                        ("particle_lighting_mode", light),
-                        ("particle_distortion_mode", (kind == "distortion") as u32),
-                        (
-                            "particle_scrolling_water",
-                            (kind == "scrolling_water") as u32,
-                        ),
-                        ("particle_liquid", (kind == "liquid") as u32),
-                        ("particle_dissolve", (kind == "dissolve") as u32),
-                        ("particle_add_liquid", (kind == "add_liquid") as u32),
-                        ("particle_fire", (kind == "fire") as u32),
-                        ("particle_water", (kind == "water") as u32),
-                        ("particle_water_alpha_mask_spec", water & 1),
-                        ("particle_water_mesh", water >> 1),
-                        ("particle_masking", (phase == "mask") as u32),
-                        ("particle_opaque", opaque as u32),
-                    ];
-                    let f = match phase {
-                        "depth" => "particle_depth_fragment",
-                        "accumulation" => "particle_accumulation_fragment",
-                        _ if kind == "distortion" => "particle_distortion_fragment",
-                        _ => "particle_fragment",
-                    };
-                    for strip in ["", "strip_"] {
-                        let v = format!(
-                            "particle_{strip}{}vertex",
-                            if phase == "depth" { "depth_" } else { "" }
-                        );
-                        i.pipeline(
-                            &format!("particle-{kind}-{phase}"),
-                            &m,
-                            &v,
-                            &m,
-                            f,
-                            if phase == "depth" { depth } else { &colour },
-                            &defs,
-                        );
+    use particle_program::{ParticlePhase::*, Program, Variant};
+    for &(_, kind) in Program::NAMES {
+        for light in 0..=kind.lighting_limit() {
+            for water in 0..=3 {
+                for phase in [Colour, Masking, OpaqueDepth, OpaqueColour] {
+                    for accumulation in [false, true] {
+                        for strip in [false, true] {
+                            let Some(key) =
+                                Variant::new(kind, light, water, phase, accumulation, strip)
+                            else {
+                                continue;
+                            };
+                            i.pipeline(
+                                &format!("particle-{kind:?}-{phase:?}"),
+                                &m,
+                                key.vertex(),
+                                &m,
+                                key.fragment(),
+                                if phase == OpaqueDepth { depth } else { &colour },
+                                &key.constants(),
+                            );
+                        }
                     }
                 }
             }

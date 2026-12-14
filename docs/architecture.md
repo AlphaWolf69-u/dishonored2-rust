@@ -86,6 +86,42 @@ There is no production fallback to `artifacts/`; client shaders are embedded so
 launch is independent of the working folder. Never distribute archive contents,
 original shaders, decompiled code or executable bytes.
 
+## D3D12 shader builds
+
+Cargo runs `shader_build/main.rs` for the Windows game feature. Building the
+library requires no adapter, game archive, level list, gameplay capture or
+previous bytecode. The build uses the same Naga and Naga Oil versions as the
+renderer. `shader_build/host.rs` covers the engine and indirect validation
+programs. The WGSL in `shader_build/effect_stack` comes from Bevy Post Process
+0.19.1 under its included licenses. Keep these files synchronized on upgrades.
+
+A standalone WGSL file in `assets/shaders` with an inferred layout and a single
+vertex/fragment pair or compute entries is picked up by the build. Declare
+multi-file programs, explicit layouts, custom stage pairings and override
+domains in `shader_build/inventory.rs`. Put shared source generation in
+`src/rendering/bevy_backend/shader_sources.rs`. Register changes to mesh,
+material and depth interfaces in `shader_build/composed.rs`. The checks in
+`coverage.rs` reject missing entries and overrides per source, unknown switches and direct
+pipeline constructor calls in the rewrite. They cannot infer legal combinations
+from arbitrary Rust control flow.
+
+The build directory contains `inventory.txt` and `shaders.dxil`. Rows identify
+the family, entry points, layout, switches and stage hashes. Fixed-function
+raster, depth and blend changes can share stage hashes. Each compiled blob is
+verified against the packed lookup table before Cargo links the executable.
+Rebuilding reuses verified DXIL for unchanged inputs within the same compiler
+directory. Only the build uses those files.
+
+At pipeline creation the backend uses Naga's HLSL output, stage and entry
+point as a BLAKE3 key into the embedded index. This still incurs WGSL/IR
+processing and D3D12 pipeline creation costs. The driver owns native GPU
+code generation. Missing records return a linkage error with the requested
+hash. The client cannot invoke DXC, FXC or write new records. Session logs
+count bytecode hits and misses at exit. `DH2_DEBUG_LOAD_TIMING=1` also reports
+the counts at scene readiness. Setting `DH2_DEBUG_SHADER_MISS_DIR` to an
+existing directory writes only the failing HLSL for diagnosis. The build
+never reads that directory.
+
 ## Level loading
 
 `app::loading_screen` coordinates bootstrap, map acquisition, the loading movie

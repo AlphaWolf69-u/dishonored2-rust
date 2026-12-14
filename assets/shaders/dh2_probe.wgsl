@@ -604,22 +604,6 @@ fn fragment(
     }
 
     var out: ProbeOutput;
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-#ifdef DH2_VERTEX_PROBE
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 6u {
-        out.color = vec4(vec3(vertex_output.probe_luminance), 1.0);
-        return out;
-    }
-#endif
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 7u {
-        out.color = vec4(pbr_input.diffuse_occlusion, 1.0);
-        return out;
-    }
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 8u {
-        out.color = vec4(indirect, 1.0);
-        return out;
-    }
-#endif
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         // Original lighting uses wsVertexNormal for the sun's shadow offset,
         // not the normal-map BRDF normal. The same light.m_shadow attenuates
@@ -648,13 +632,6 @@ fn fragment(
 #endif
         out.color = apply_pbr_lighting_with_shadows(pbr_input,
             parallel_directional_index(), visibility, visibility, surface.shadow, indirect);
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-        // Numerical attribution: the BRDF's N.L and V.N, and the face flag.
-        if #{DH2_TRACE_LIGHT_COMPONENT} == 12u && parallel_directional_index() != 0xffffffffu {
-            let sun = lights.directional_lights[parallel_directional_index()].direction_to_light;
-            out.color = vec4(dot(pbr_input.N, sun), dot(pbr_input.V, pbr_input.N), select(-1.0, 1.0, is_front), 1.0);
-        }
-#endif
     } else {
         out.color = pbr_input.material.base_color;
         if surface.misc.z==6u {

@@ -2,11 +2,24 @@
 use super::*;
 
 thread_local! {
-    static FILES:std::cell::RefCell<BTreeSet<String>>=Default::default();
+    static LOWERED: std::cell::RefCell<BTreeMap<String, BTreeSet<String>>> = Default::default();
+    static FILES: std::cell::RefCell<BTreeSet<String>> = Default::default();
 }
 pub(super) fn include(name: &str) {
     FILES.with_borrow_mut(|files| {
         files.insert(name.into());
+    });
+}
+
+// Scope entries and overrides to the WGSL units linked into each stage.
+// Two independent programs can both export "vertex" or "fragment".
+pub(super) fn record(names: &str, entry: &str, constants: &[(&str, u32)]) {
+    LOWERED.with_borrow_mut(|map| {
+        for name in names.split_whitespace() {
+            let seen = map.entry(name.to_owned()).or_default();
+            seen.insert(entry.to_owned());
+            seen.extend(constants.iter().map(|(key, _)| format!("override {key}")));
+        }
     });
 }
 
@@ -23,8 +36,7 @@ fn sources(root: &Path, ext: &str, paths: &mut Vec<PathBuf>) {
 
 // Plain files have one unambiguous default layout. Compound programs and
 // overrides must declare their legal combinations in the family inventory.
-fn standalone(i: &mut Inventory, path: &Path, src: &str) {
-    let label = path.to_str().unwrap();
+fn standalone(i: &mut Inventory, label: &str, src: &str) {
     let m = Module::parse(label, src);
     assert!(
         m.ir.overrides.is_empty(),
@@ -82,15 +94,16 @@ pub(super) fn check(i: &mut Inventory) {
             continue;
         }
         if !FILES.with_borrow(|files| files.contains(name)) {
-            standalone(i, &path, &src);
+            standalone(i, name.strip_prefix("dh2_").unwrap_or(name), &src);
         }
+        let lowered = |key: &str| {
+            LOWERED.with_borrow(|seen| {
+                seen.get(name.strip_prefix("dh2_").unwrap_or(name))
+                    .is_some_and(|keys| keys.contains(key))
+            })
+        };
         for ep in entries {
-            assert!(
-                i.rows
-                    .iter()
-                    .any(|r| r.split('|').skip(1).take(2).any(|s| s == ep)),
-                "missing entry point {name}::{ep}"
-            );
+            assert!(lowered(ep), "missing entry point {name}::{ep}");
         }
         for line in src
             .lines()
@@ -98,9 +111,38 @@ pub(super) fn check(i: &mut Inventory) {
         {
             let key = line.split([':', ' ']).next().unwrap();
             assert!(
-                i.rows.iter().any(|r| r.contains(&format!("{key}="))),
+                lowered(&format!("override {key}")),
                 "missing override {name}::{key}"
             );
+        }
+    }
+    let switches = i
+        .rows
+        .iter()
+        .flat_map(|row| row.split([' ', ',', '|', '=']))
+        .filter(|s| s.starts_with("DH2_"))
+        .collect::<BTreeSet<_>>();
+    let mut paths = Vec::new();
+    for dir in ["assets/shaders", "vendor/bevy_pbr-0.19.1/src"] {
+        sources(Path::new(dir), "wgsl", &mut paths);
+    }
+    for path in paths {
+        let src = fs::read_to_string(&path).unwrap();
+        for line in src
+            .lines()
+            .map(str::trim_start)
+            .filter(|s| s.starts_with('#'))
+        {
+            for flag in line
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .filter(|s| s.starts_with("DH2_"))
+            {
+                assert!(
+                    switches.contains(flag),
+                    "{} uses undeclared switch {flag}",
+                    path.display()
+                );
+            }
         }
     }
     let mut paths = Vec::new();
@@ -127,11 +169,11 @@ pub(super) fn check(i: &mut Inventory) {
                     && s.chars()
                         .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
             }) {
-                if src.contains(&format!("\"{flag}\".into()")) {
+                if src.contains(&format!("\"{flag}\".into()"))
+                    || src.contains(&format!("(\"{flag}\","))
+                {
                     assert!(
-                        i.rows
-                            .iter()
-                            .any(|row| row.split([' ', ',', '|', '=']).any(|v| v == flag)),
+                        switches.contains(flag),
                         "{} has unregistered shader switch {flag}",
                         path.display()
                     );

@@ -379,7 +379,14 @@ impl super::Device {
         let (source, entry) = key;
         let id = super::library::shader_id(naga_stage.to_hlsl_str(), &entry, &source);
         let bytes = super::library::find(&id).ok_or_else(|| {
-            let msg = format!("D3D12 shader absent from executable: {naga_stage:?} {entry} {}", blake3::Hash::from(id).to_hex());
+            let hash = blake3::Hash::from(id).to_hex();
+            let msg = format!("D3D12 shader absent from executable: {naga_stage:?} {entry} {hash}");
+            if let Some(dir) = std::env::var_os("DH2_DEBUG_SHADER_MISS_DIR") {
+                let path = std::path::PathBuf::from(dir).join(format!("{hash}.hlsl"));
+                if let Err(error) = std::fs::write(&path, &source) {
+                    log::warn!("Failed to write shader diagnostic {path:?}: {error}");
+                }
+            }
             log::error!("{msg}");
             crate::PipelineError::Linkage(stage_bit, msg)
         })?;

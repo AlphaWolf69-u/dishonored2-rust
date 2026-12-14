@@ -1164,7 +1164,15 @@ pub fn main() {
         return;
     }
     crate::platform::client_diagnostics::initialize();
-    if let Err(error) = run() {
+    let result = run();
+    #[cfg(target_os = "windows")]
+    {
+        let (hits, misses) = wgpu_hal::dx12::shader_lookups();
+        crate::platform::client_diagnostics::record(&format!(
+            "Embedded D3D12 stage lookups hits={hits} misses={misses}"
+        ));
+    }
+    if let Err(error) = result {
         crate::platform::client_diagnostics::record(&format!("Game client error: {error}"));
         eprintln!("Game client error: {error}");
         std::process::exit(1);

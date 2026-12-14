@@ -29,10 +29,6 @@ fn opaque_area_lighting(index:u32,host_surface:WardSurface,host_position:vec3<f3
     return opaque_area(index,host_surface,host_position).lighting;
 }
 fn opaque_area(index:u32,host_surface:WardSurface,host_position:vec3<f32>)->OpaqueArea {
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    // Profiling attribution: 10 omits every opaque area light.
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 10u {return OpaqueArea(DirectLighting(vec3(0.0),vec3(0.0)),vec3(0.0),vec3(0.0),host_position);}
-#endif
     if index>=arrayLength(&area_light_records)/7u {return OpaqueArea(DirectLighting(vec3(0.0),vec3(0.0)),vec3(0.0),vec3(0.0),host_position);}
     let base=index*7u;
     let a=bitcast<vec4<f32>>(area_light_records[base]);

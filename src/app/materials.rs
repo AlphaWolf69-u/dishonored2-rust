@@ -484,12 +484,13 @@ impl MaterialExtension for ProbeExtension {
         layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("DH2_LOCAL_SHADOWS".into());
+        let forward = descriptor.fragment.as_ref().is_some_and(|f| f.shader == PROBE_SHADER_HANDLE);
+        if forward {
+            descriptor.fragment.as_mut().unwrap().shader_defs.push("DH2_LOCAL_SHADOWS".into());
+            specialize_vertex_lighting(descriptor, layout, key.bind_group_data.surface);
+            specialize_skin(descriptor, key.bind_group_data.surface);
         }
-        specialize_vertex_lighting(descriptor, layout, key.bind_group_data.surface);
         specialize_surface(descriptor, key.bind_group_data.surface);
-        specialize_skin(descriptor, key.bind_group_data.surface);
         if let Some(movie) = key.bind_group_data.world_movie {
             let state = movie.state();
             //Use the same decoded state owner as other installed programs.
@@ -805,25 +806,22 @@ impl MaterialExtension for DecalExtension {
         specialize_vertex_lighting(descriptor, layout, key.bind_group_data.surface);
         specialize_surface(descriptor, key.bind_group_data.surface);
         if key.bind_group_data.projection != 0 {
-            let defs = [
-                bevy::shader::ShaderDefVal::Bool("DH2_DECAL_INSTANCES".into(), true),
-                bevy::shader::ShaderDefVal::Bool(
-                    "DH2_DECAL_NONE".into(),
-                    key.bind_group_data.projection == 1,
-                ),
-                bevy::shader::ShaderDefVal::Bool(
-                    "DH2_DECAL_PROJECTS_UV".into(),
-                    key.bind_group_data.projection >= 2,
-                ),
-                bevy::shader::ShaderDefVal::Bool("DH2_DECAL_FX".into(), key.bind_group_data.use_fx),
-                bevy::shader::ShaderDefVal::Bool(
-                    "DH2_DECAL_DEPTH_BOX".into(),
-                    key.bind_group_data.projection == 4,
-                ),
-            ];
-            descriptor.vertex.shader_defs.extend(defs.iter().cloned());
-            if let Some(fragment) = descriptor.fragment.as_mut() {
-                fragment.shader_defs.extend(defs);
+            // Naga Oil's #ifdef checks presence, even for Bool(false).
+            // Only publish switches that apply to this projection.
+            let projection = key.bind_group_data.projection;
+            for (name, enabled) in [
+                ("DH2_DECAL_INSTANCES", true),
+                ("DH2_DECAL_NONE", projection == 1),
+                ("DH2_DECAL_PROJECTS_UV", projection >= 2),
+                ("DH2_DECAL_FX", key.bind_group_data.use_fx),
+                ("DH2_DECAL_DEPTH_BOX", projection == 4),
+            ] {
+                if enabled {
+                    descriptor.vertex.shader_defs.push(name.into());
+                    if let Some(fragment) = descriptor.fragment.as_mut() {
+                        fragment.shader_defs.push(name.into());
+                    }
+                }
             }
             descriptor
                 .layout

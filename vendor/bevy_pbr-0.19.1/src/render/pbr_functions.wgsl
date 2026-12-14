@@ -367,14 +367,10 @@ fn apply_pbr_lighting_with_directional_shadow(
 }
 
 #ifdef DH2_LOCAL_SHADOWS
-// Profiling attribution: DH2_TRACE_LIGHT_COMPONENT 9 omits local shadow queries.
 // Every caller is itself inside DH2_LOCAL_SHADOWS, which imports local_visibility.
 // BRDF_vegetation (thickness >= 0): the light proceeds when m_shadow is
 // positive, then a shadowed light is attenuated by its shadow-map thickness.
 fn traced_local_visibility(light_id:u32,position:vec3<f32>,normal:vec3<f32>,route:vec4<u32>,thickness:f32,gated:bool)->f32 {
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 9u {return 1.0;}
-#endif
     let visibility=local_visibility(light_id,position,normal,route);
     if thickness >= 0.0 {
         return select(0.0,local_thickness_visibility(light_id,position,thickness),visibility>0.0 || !gated);
@@ -391,9 +387,6 @@ fn apply_pbr_lighting_with_shadows(
     shadow_route: vec4<u32>,
     indirect_diffuse: vec3<f32>,
 ) -> vec4<f32> {
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 5u { return in.material.base_color; }
-#endif
     var output_color: vec4<f32> = in.material.base_color;
 
     let emissive = in.material.emissive;
@@ -714,9 +707,6 @@ fn apply_pbr_lighting_with_shadows(
 #endif
     }
 
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    let trace_local_light = direct_light;
-#endif
     // directional lights (direct)
     let n_directional_lights = view_bindings::lights.n_directional_lights;
     for (var i: u32 = 0u; i < n_directional_lights; i = i + 1u) {
@@ -797,9 +787,6 @@ fn apply_pbr_lighting_with_shadows(
 #endif
     }
 
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    let trace_directional_light = direct_light - trace_local_light;
-#endif
 #ifdef DH2_SURFACE_ENABLED
     // lighting.renderprog's LIGHT_TYPE_AREA loop: this pixel's tile list, at
     // most maxLights entries. Every game area light is only in these lists.
@@ -1048,13 +1035,6 @@ fn apply_pbr_lighting_with_shadows(
     // Bevy exposes world radiance; native probe SH is in Arkane HDR units.
     indirect_light += indirect_diffuse * 139.26;
 
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    // Source-component attribution for numerical receiver probes only.
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 1u { direct_light = trace_local_light; indirect_light = vec3(0.0); }
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 2u { direct_light = trace_directional_light; indirect_light = vec3(0.0); }
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 3u { direct_light -= trace_local_light + trace_directional_light; indirect_light = vec3(0.0); }
-    if #{DH2_TRACE_LIGHT_COMPONENT} == 4u { direct_light = vec3(0.0); }
-#endif
     // arkDefaultHelpers::ComputeGlassTransmittance (identity unless set).
 #ifdef DH2_SURFACE_ENABLED
     direct_light = (direct_light - glass_direct_diffuse) * glass_scale.y + glass_direct_diffuse * glass_scale.x;
@@ -1064,9 +1044,6 @@ fn apply_pbr_lighting_with_shadows(
         (view_bindings::view.exposure * (transmitted_light + direct_light + indirect_light)) + emissive_light,
         output_color.a
     );
-#ifdef DH2_TRACE_LIGHT_COMPONENT
-    if #{DH2_TRACE_LIGHT_COMPONENT} != 4u { output_color -= vec4(emissive_light,0.0); }
-#endif
 
     output_color = clustering::cluster_debug_visualization(
         output_color,
