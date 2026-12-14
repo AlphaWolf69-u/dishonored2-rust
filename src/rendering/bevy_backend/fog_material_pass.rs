@@ -15,8 +15,7 @@ impl FogDepthSnapshot {
         let module = device.create_and_validate_shader_module(ShaderModuleDescriptor {
             label: Some("fog opaque-depth snapshot"),
             source: ShaderSource::Wgsl(
-                super::shader_sources::FOG_DEPTH
-                .into(),
+                include_str!("../../../assets/shaders/dh2_fog_depth.wgsl").into(),
             ),
         });
         Self {

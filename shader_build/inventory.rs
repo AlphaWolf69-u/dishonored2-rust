@@ -63,6 +63,7 @@ pub(super) fn register(i: &mut Inventory) {
     for f in ["copy_fragment", "encode_fragment", "decode_fragment"] {
         i.pair("flash_transfer", &flash, "transfer_vertex", f, "t");
     }
+    coverage::include("dh2_fog_capture");
     for a in [false, true] {
         for b in [false, true] {
             let m = Module::parse("fog_capture", &shader_sources::fog_capture(a, b));
@@ -399,13 +400,6 @@ fn passes(i: &mut Inventory) {
             "btttttttsst",
         );
     }
-    i.pair(
-        "fog_depth",
-        &Module::parse("fog_depth", shader_sources::FOG_DEPTH),
-        "vertex",
-        "fragment",
-        "auto",
-    );
     let underwater=module("hdr point_sampling texture_array_sampling shadow water_refraction water_lighting underwater_scattering");
     for f in [
         "underwater_fragment",

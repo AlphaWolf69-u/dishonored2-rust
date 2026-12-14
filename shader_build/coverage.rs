@@ -190,11 +190,43 @@ pub(super) fn check(i: &mut Inventory) {
             }
         }
     }
+    let entries = i
+        .rows
+        .iter()
+        .flat_map(|row| row.split('|').skip(1).take(2))
+        .collect::<BTreeSet<_>>();
     let mut paths = Vec::new();
     sources(Path::new("src"), "rs", &mut paths);
     for path in paths {
         let src = fs::read_to_string(&path).unwrap();
-        if !path.ends_with("pipeline_preparation.rs") {
+        // Every rewrite entry must live in a file checked above. This also
+        // covers generated programs whose optional parts are added in Rust.
+        for marker in ["@vertex", "@fragment", "@compute"] {
+            assert!(
+                !src.contains(marker),
+                "move inline {marker} in {} to assets/shaders",
+                path.display()
+            );
+        }
+        for tail in src.split("entry_point").skip(1) {
+            let Some(name) = tail
+                .trim_start()
+                .strip_prefix(':')
+                .and_then(|s| s.trim_start().strip_prefix("Some"))
+                .and_then(|s| s.trim_start().strip_prefix('('))
+                .and_then(|s| s.trim_start().strip_prefix('"'))
+                .and_then(|s| s.split_once('"').map(|(name, _)| name))
+            else {
+                continue;
+            };
+            assert!(
+                entries.contains(name),
+                "{} references unregistered stage {name}",
+                path.display()
+            );
+        }
+        if !path.ends_with("src/rendering/bevy_backend/pipeline_preparation.rs") {
+            let compact = src.split_whitespace().collect::<String>();
             for call in [
                 ".create_render_pipeline(",
                 ".create_compute_pipeline(",
@@ -202,7 +234,7 @@ pub(super) fn check(i: &mut Inventory) {
                 ".queue_compute_pipeline(",
             ] {
                 assert!(
-                    !src.contains(call),
+                    !compact.contains(call) && !compact.contains(&call.replace('.', "::")),
                     "{} bypasses pipeline preparation with {call}",
                     path.display()
                 );

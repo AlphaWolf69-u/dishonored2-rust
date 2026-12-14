@@ -103,9 +103,10 @@ domains in `shader_build/inventory.rs`. Put shared source generation in
 supplies both the renderer and the build with their stage switches. Cargo
 enumerates every row and shares stages for programs with identical interfaces.
 Register changes to mesh and depth interfaces in `shader_build/composed.rs`.
-The checks in
-`coverage.rs` reject missing entries and overrides per source, unknown switches and direct
-pipeline constructor calls in the rewrite. They cannot infer legal combinations
+Place all entry points in WGSL files, including those used for diagnostics.
+The checks in `coverage.rs` reject inline stages, undeclared literal stage names,
+missing entries and overrides per source, unknown switches and direct pipeline
+constructor calls in the rewrite. They cannot infer legal combinations
 from arbitrary Rust control flow. The build also checks entry points in vendored Bevy render, core pipeline, PBR, UI and post-processing sources. Optional engine passes that the client does not use are listed in `check_host`.
 
 The build directory contains `inventory.txt` and `shaders.dxil`. Rows identify
