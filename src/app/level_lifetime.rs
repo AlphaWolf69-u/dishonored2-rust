@@ -41,6 +41,7 @@ impl LevelLifetime {
     pub(super) fn install(app: &mut App) {
         super::breakables::install(app);
         super::entity_functions::install(app);
+        super::environment_effects::register(app);
         app.init_resource::<crate::gameplay::game_clock_runtime::ClockRuntime>()
             .init_resource::<super::level_coordinator::LevelCoordinator>()
             .init_resource::<super::model_motion::ModelMotionBindings>();

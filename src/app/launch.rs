@@ -422,9 +422,6 @@ pub(super) fn build(
         .add_plugins(MaterialPlugin::<DecalMaterial>::default())
         .add_plugins(super::audio::AudioAssetsPlugin)
         .add_plugins(crate::rendering::bevy_backend::sky_mask::SkyAssetsPlugin);
-    // This session owner and its render acknowledgement must survive scene
-    // publication withdrawal, so register before the loading schedule snapshot.
-    super::environment_effects::register(&mut app);
     if let HostMode::Offscreen { extent, .. } = mode {
         super::offscreen_runtime::install(&mut app, extent)?;
     }
