@@ -23,9 +23,7 @@ pub struct LightScatterView {
     pub world_from_clip: Mat4,
     pub camera_far: Vec4,
     pub position_to_view_texture: Vec4,
-    pub canvas_scale_jitter: Vec4,
     pub grid: UVec4,
-    pub black_white: Vec4,
 }
 
 pub struct LightScatteringInputs<'a> {
@@ -70,8 +68,7 @@ pub struct LightScatteringPass {
 impl LightScatteringPass {
     pub fn new(device: &RenderDevice, format: TextureFormat, initial: LightScatterView) -> Self {
         let source = format!(
-            "{}\n{}\n{}\n{}",
-            include_str!("../../../assets/shaders/dh2_colour_output.wgsl"),
+            "{}\n{}\n{}",
             include_str!("../../../assets/shaders/dh2_shadow.wgsl"),
             include_str!("../../../assets/shaders/dh2_light_scattering.wgsl"),
             include_str!("../../../assets/shaders/dh2_light_scattering_pass.wgsl")

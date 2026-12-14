@@ -16,6 +16,8 @@ mod surface_program;
 mod particle_program;
 #[path = "../src/rendering/bevy_backend/shader_sources.rs"]
 mod shader_sources;
+#[path = "../src/rendering/bevy_backend/shadow_program.rs"]
+mod shadow_program;
 
 struct Module {
     sources: String,

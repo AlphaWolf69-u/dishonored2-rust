@@ -389,26 +389,7 @@ pub struct ShadowScissor {
     pub height: u32,
 }
 
-/// Verified native vertex/fragment pairs; layout is part of each program.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShadowDepthProgram {
-    Skinned {
-        influences: u8,
-        alpha: bool,
-        dither: bool,
-    },
-    Opaque,
-    /// vertex.decl useMultiInstancing=1, no skinning/look-at/wind/alpha branch.
-    WorldOpaque,
-    WorldAlpha,
-    WorldVistaAlpha,
-    /// Installed dfe9d6cb: real per-instance current wind, remap and matrix rows.
-    WorldVegetation,
-    WorldVegetationFixed,
-    RigidAlpha,
-    /// Installed VS14200/PS14201: raw color.xyz/normal.xy and 208-byte CB.
-    Vegetation,
-}
+pub use super::shadow_program::ShadowDepthProgram;
 
 impl ShadowDepthProgram {
     pub fn model_uniform_bytes(self) -> u64 {
@@ -842,16 +823,10 @@ impl ShadowDepthPipeline {
         {
             return Err("unsupported rigid depth format".into());
         }
-        let alpha_test = matches!(
-            program,
-            ShadowDepthProgram::Skinned { alpha: true, .. }
-                | ShadowDepthProgram::RigidAlpha
-                | ShadowDepthProgram::Vegetation
-                | ShadowDepthProgram::WorldAlpha
-                | ShadowDepthProgram::WorldVegetation
-                | ShadowDepthProgram::WorldVegetationFixed
-                | ShadowDepthProgram::WorldVistaAlpha
-        );
+        if !ShadowDepthProgram::ALL.contains(&program) {
+            return Err("unsupported shadow shader inputs".into());
+        }
+        let alpha_test = program.fragment().is_some();
         if matches!(
             program,
             ShadowDepthProgram::Vegetation
@@ -865,15 +840,7 @@ impl ShadowDepthPipeline {
                 validate_alpha_vertex_layout(vertex_layout)?;
             }
         }
-        if let ShadowDepthProgram::Skinned {
-            influences,
-            alpha,
-            dither,
-        } = program
-        {
-            if !matches!(influences, 4 | 8) || (dither && !alpha) {
-                return Err("unsupported skin shader inputs".into());
-            }
+        if let ShadowDepthProgram::Skinned { .. } = program {
             for (location, format) in [
                 (2, VertexFormat::Uint8x4),
                 (3, VertexFormat::Unorm8x4),
@@ -906,85 +873,9 @@ impl ShadowDepthPipeline {
                 ..Default::default()
             },
         ));
-        let world_wind_helpers = concat!(
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/assets/shaders/dh2_animate_vegetation.wgsl"
-            )),
-            "\n",
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/assets/shaders/dh2_shadow_world_project.wgsl"
-            ))
-        );
-        let helpers = match program {
-            ShadowDepthProgram::WorldVegetation | ShadowDepthProgram::WorldVegetationFixed => {
-                world_wind_helpers
-            }
-            ShadowDepthProgram::WorldOpaque
-            | ShadowDepthProgram::WorldAlpha
-            | ShadowDepthProgram::WorldVistaAlpha => include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/assets/shaders/dh2_shadow_world_project.wgsl"
-            )),
-            ShadowDepthProgram::Vegetation => include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/assets/shaders/dh2_animate_vegetation.wgsl"
-            )),
-            _ => "",
-        };
-        let skin_defines = if let ShadowDepthProgram::Skinned {
-            influences, dither, ..
-        } = program
-        {
-            format!("const SKIN_INFLUENCES:u32={influences}u;\nconst SKIN_DITHER:bool={dither};\n")
-        } else {
-            String::new()
-        };
-        let shader_source = format!(
-            "{skin_defines}{helpers}\n{}",
-            match program {
-                ShadowDepthProgram::Skinned { .. } => include_str!(concat!(
-                    env!("CARGO_MANIFEST_DIR"),
-                    "/assets/shaders/dh2_shadow_skin.wgsl"
-                )),
-                ShadowDepthProgram::Opaque => {
-                    include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/assets/shaders/dh2_shadow_opaque.wgsl"
-                    ))
-                }
-                ShadowDepthProgram::WorldOpaque
-                | ShadowDepthProgram::WorldAlpha
-                | ShadowDepthProgram::WorldVistaAlpha => {
-                    include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/assets/shaders/dh2_shadow_world.wgsl"
-                    ))
-                }
-                ShadowDepthProgram::WorldVegetation | ShadowDepthProgram::WorldVegetationFixed => {
-                    include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/assets/shaders/dh2_shadow_world_vegetation.wgsl"
-                    ))
-                }
-                ShadowDepthProgram::RigidAlpha => {
-                    include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/assets/shaders/dh2_shadow_alpha.wgsl"
-                    ))
-                }
-                ShadowDepthProgram::Vegetation => {
-                    include_str!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/assets/shaders/dh2_shadow_vegetation.wgsl"
-                    ))
-                }
-            }
-        );
         let shader = device.create_and_validate_shader_module(ShaderModuleDescriptor {
             label: Some("resolved shadow vertex program"),
-            source: ShaderSource::Wgsl(shader_source.into()),
+            source: ShaderSource::Wgsl(program.source().into()),
         });
         let layout = shadow_pipeline_layout(device, program);
         let pipeline = crate::rendering::bevy_backend::pipeline_preparation::render(
@@ -994,28 +885,13 @@ impl ShadowDepthPipeline {
                 layout: Some(&layout),
                 vertex: RawVertexState {
                     module: &shader,
-                    entry_point: Some(
-                        if matches!(
-                            program,
-                            ShadowDepthProgram::WorldAlpha | ShadowDepthProgram::WorldVistaAlpha
-                        ) {
-                            "vertex_alpha"
-                        } else if program == ShadowDepthProgram::WorldVegetationFixed {
-                            "vertex_fixed"
-                        } else {
-                            "vertex"
-                        },
-                    ),
+                    entry_point: Some(program.vertex()),
                     compilation_options: Default::default(),
                     buffers: std::slice::from_ref(vertex_layout),
                 },
-                fragment: alpha_test.then_some(RawFragmentState {
+                fragment: program.fragment().map(|entry| RawFragmentState {
                     module: &shader,
-                    entry_point: Some(if program == ShadowDepthProgram::WorldVistaAlpha {
-                        "fragment_vista"
-                    } else {
-                        "fragment"
-                    }),
+                    entry_point: Some(entry),
                     compilation_options: Default::default(),
                     targets: &[],
                 }),

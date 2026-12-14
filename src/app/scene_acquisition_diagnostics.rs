@@ -1075,6 +1075,7 @@ fn scene_host(first_host: bool) -> App {
     app.add_plugins(MaterialPlugin::<ProbeMaterial>::default())
         .add_plugins(MaterialPlugin::<DecalMaterial>::default())
         .add_plugins(crate::rendering::bevy_backend::sky_mask::SkyAssetsPlugin)
+        .init_resource::<super::level_coordinator::LevelCoordinator>()
         .init_resource::<super::texture_streaming::SharedImages>()
         .init_resource::<super::resident_images::ResidentImages>();
     super::scene_preparation::SceneGpuInputs::install(&mut app);

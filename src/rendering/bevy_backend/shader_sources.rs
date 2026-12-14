@@ -1,5 +1,23 @@
 //! Source composition shared by the CPU shader builder and the renderer.
 
+// The pipeline arrays and the offline inventory use the same index order.
+// The filter index is gaussian + 2 * god_rays. The sun mask index is
+// 0 for disabled scattering, 1 for scattering and 2 for shadowed scattering.
+pub const FOG_FILTER: [[(&str, u32); 2]; 4] = [
+    [("FOG_GAUSSIAN", 0), ("FOG_GODRAYS", 0)],
+    [("FOG_GAUSSIAN", 1), ("FOG_GODRAYS", 0)],
+    [("FOG_GAUSSIAN", 0), ("FOG_GODRAYS", 1)],
+    [("FOG_GAUSSIAN", 1), ("FOG_GODRAYS", 1)],
+];
+pub const SUN_MASK: [[(&str, u32); 2]; 3] = [
+    [("SUN_SCATTERING", 0), ("SUN_SHADOWING", 0)],
+    [("SUN_SCATTERING", 1), ("SUN_SHADOWING", 0)],
+    [("SUN_SCATTERING", 1), ("SUN_SHADOWING", 1)],
+];
+
+pub const RAY_TURBULENCE: [[(&str, u32); 1]; 2] =
+    [[("RAY_TURBULENCE", 0)], [("RAY_TURBULENCE", 1)]];
+
 /// The FX colour pass shader: shared lighting and fog modules with the
 /// particle programs.
 pub fn particle_shader_source() -> String {

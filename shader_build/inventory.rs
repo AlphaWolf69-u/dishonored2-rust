@@ -101,7 +101,7 @@ pub(super) fn register(i: &mut Inventory) {
         "b--t---s/t",
     );
     let filter = module("fog_filter");
-    for idx in 0..4 {
+    for switches in shader_sources::FOG_FILTER {
         i.pipeline(
             "fog_filter",
             &filter,
@@ -109,7 +109,7 @@ pub(super) fn register(i: &mut Inventory) {
             &filter,
             "fragment",
             "btttss",
-            &[("FOG_GAUSSIAN", idx & 1), ("FOG_GODRAYS", idx >> 1)],
+            &switches,
         );
     }
     let sun = module("fog_math fog_sun_mask fog_sun_sprite");
@@ -120,7 +120,7 @@ pub(super) fn register(i: &mut Inventory) {
         "fog_sun_sprite_fragment",
         "b-t--s",
     );
-    for idx in 0..3 {
+    for switches in shader_sources::SUN_MASK {
         i.pipeline(
             "sun_mask",
             &sun,
@@ -128,10 +128,7 @@ pub(super) fn register(i: &mut Inventory) {
             &sun,
             "fog_sun_fragment",
             "bbttts",
-            &[
-                ("SUN_SCATTERING", (idx != 0) as u32),
-                ("SUN_SHADOWING", (idx == 2) as u32),
-            ],
+            &switches,
         );
     }
     for (names, layout, fragment) in [
@@ -147,19 +144,25 @@ pub(super) fn register(i: &mut Inventory) {
         ),
     ] {
         let ray = module(names);
-        for (f, t) in [
-            ("fog_ray_visibility_fragment", 0),
-            (fragment, 0),
-            (fragment, 1),
-        ] {
+        let switches = shader_sources::RAY_TURBULENCE;
+        i.pipeline(
+            "fog_rays",
+            &ray,
+            "fog_ray_vertex",
+            &ray,
+            "fog_ray_visibility_fragment",
+            layout,
+            &switches[0],
+        );
+        for constants in switches {
             i.pipeline(
                 "fog_rays",
                 &ray,
                 "fog_ray_vertex",
                 &ray,
-                f,
+                fragment,
                 layout,
-                &[("RAY_TURBULENCE", t)],
+                &constants,
             );
         }
     }
@@ -237,76 +240,42 @@ pub(super) fn register(i: &mut Inventory) {
     particles(i);
 }
 fn shadows(i: &mut Inventory) {
-    for (src, layout, v, f) in [
-        ("shadow_opaque", "d", "vertex", ""),
-        ("shadow_alpha", "d/tsb", "vertex", "fragment"),
-        (
-            "animate_vegetation shadow_vegetation",
-            "d/ts",
-            "vertex",
-            "fragment",
-        ),
-        ("shadow_world_project shadow_world", "d/tt", "vertex", ""),
-        (
-            "shadow_world_project shadow_world",
-            "d/ttts",
-            "vertex_alpha",
-            "fragment",
-        ),
-        (
-            "shadow_world_project shadow_world",
-            "d/ttts",
-            "vertex_alpha",
-            "fragment_vista",
-        ),
-        (
-            "animate_vegetation shadow_world_project shadow_world_vegetation",
-            "d/tttst",
-            "vertex",
-            "fragment",
-        ),
-        (
-            "animate_vegetation shadow_world_project shadow_world_vegetation",
-            "d/ttts",
-            "vertex_fixed",
-            "fragment",
-        ),
-    ] {
-        i.pair(src, &module(src), v, f, layout);
-    }
-    for count in [4, 8] {
-        for (alpha, dither) in [(false, false), (true, false), (true, true)] {
-            let src = format!(
-                "const SKIN_INFLUENCES:u32={count}u;\nconst SKIN_DITHER:bool={dither};\n{}",
-                source("shadow_skin")
-            );
-            let m = Module::parse("shadow_skin", &src);
-            i.pair(
-                &format!("shadow_skin-{count}-{dither}"),
-                &m,
-                "vertex",
-                if alpha { "fragment" } else { "" },
-                if alpha { "d/tts" } else { "d/t" },
-            );
+    use shadow_program::ShadowDepthProgram::*;
+    for &program in shadow_program::ShadowDepthProgram::ALL {
+        let layout = match program {
+            Opaque => "d",
+            WorldOpaque => "d/tt",
+            WorldAlpha | WorldVistaAlpha | WorldVegetationFixed => "d/ttts",
+            WorldVegetation => "d/tttst",
+            RigidAlpha => "d/tsb",
+            Vegetation => "d/ts",
+            Skinned { alpha: true, .. } => "d/tts",
+            Skinned { alpha: false, .. } => "d/t",
+        };
+        let mut units = Vec::new();
+        for &(name, _) in program.sources() {
+            coverage::include(&format!("dh2_{name}"));
+            units.push(name);
         }
+        let module = Module::parse(&units.join(" "), &program.source());
+        i.pair(
+            &format!("shadow-{program:?}"),
+            &module,
+            program.vertex(),
+            program.fragment().unwrap_or(""),
+            layout,
+        );
     }
 }
 fn passes(i: &mut Inventory) {
-    let scatter = module("colour_output shadow light_scattering light_scattering_pass");
-    for idx in 0..4 {
-        i.pipeline(
-            "scatter",
-            &scatter,
-            "light_scatter_vertex",
-            &scatter,
-            "light_scatter_fragment",
-            "auto",
-            &[
-                ("SCATTER_TEMPORAL", idx & 1),
-                ("SCATTER_BW_EXCLUDED", idx >> 1),
-            ],
-        );
-    }
+    let scatter = module("shadow light_scattering light_scattering_pass");
+    i.pair(
+        "scatter",
+        &scatter,
+        "light_scatter_vertex",
+        "light_scatter_fragment",
+        "auto",
+    );
     for (names,layout,v,f) in [
         ("point_sampling autofocus","bttsu","focus_update",""),
         ("bloom","bts","bloom_vertex","bloom_fragment"),

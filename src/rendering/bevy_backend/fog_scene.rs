@@ -1076,14 +1076,12 @@ fn submit_atmosphere(params: AtmosphereParams, stage: Stage) {
                     1. / extents.world.x as f32,
                     1. / extents.world.y as f32,
                 ),
-                canvas_scale_jitter: Vec4::new(1., 1., 0., 0.),
                 grid: UVec4::new(
                     grid.lighting_shift,
                     grid.dimensions[0],
                     grid.dimensions[1],
                     1u32 << frame.settings.downsample,
                 ),
-                black_white: Vec4::ZERO,
             };
             let scattering = current.scattering.get_or_insert_with(|| {
                 LightScatteringPass::new(

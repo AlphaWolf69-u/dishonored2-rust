@@ -1,4 +1,5 @@
 //! Projected sun colour-mask program and its explicit radiance transport.
+use super::shader_sources::SUN_MASK;
 use bevy::{
     prelude::*,
     render::{render_resource::*, renderer::RenderDevice},
@@ -130,7 +131,7 @@ impl FogSunProgram {
 
 pub struct FogSunMaskPipelines {
     pub layout: BindGroupLayout,
-    pipelines: [RenderPipeline; 3],
+    pipelines: [RenderPipeline; SUN_MASK.len()],
 }
 impl FogSunMaskPipelines {
     pub fn new(device: &RenderDevice) -> Self {
@@ -140,11 +141,8 @@ impl FogSunMaskPipelines {
         let module = program.module.clone();
         let pipeline_layout = program.pipeline_layout.clone();
         let layout = program.layout.clone();
-        let pipelines = std::array::from_fn(|index| {
-            let constants = [
-                ("SUN_SCATTERING", f64::from(u32::from(index != 0))),
-                ("SUN_SHADOWING", f64::from(u32::from(index == 2))),
-            ];
+        let pipelines = SUN_MASK.map(|switches| {
+            let constants = switches.map(|(key, value)| (key, f64::from(value)));
             crate::rendering::bevy_backend::pipeline_preparation::render(
                 device,
                 &RawRenderPipelineDescriptor {

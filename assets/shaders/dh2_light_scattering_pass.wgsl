@@ -1,19 +1,13 @@
 // PostFX/LightScatteing. Concatenate after dh2_shadow/dh2_light_scattering.
 // The owner supplies the SCATTERING heads, shared node pool and ready atlas.
 // Head texels use the existing TLF compute backend's linear storage transport.
-override SCATTER_TEMPORAL:bool=false;
-override SCATTER_BW_EXCLUDED:bool=false;
 struct LightScatterView {
     // Game-coordinate inverse view projection (clip Z=0 reconstructs far).
     world_from_clip:mat4x4<f32>,
     camera_far:vec4<f32>,
     position_to_view_texture:vec4<f32>,
-    // Original global resolutionScale.xy and jitterVectors.xy.
-    canvas_scale_jitter:vec4<f32>,
     // Lighting shift, tile count X/Y, atm/worldFog/resolutionScale.
     grid:vec4<u32>,
-    // blackWhiteModeColor RGB and blackWhiteModeRuntime.
-    black_white:vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> scatter_view:LightScatterView;
 @group(0) @binding(1) var<storage,read> scatter_lights:array<TiledLightRecord>;
@@ -38,10 +32,7 @@ fn scatter_shadow_term(kind:u32,pixel:vec2<u32>,record:TiledLightRecord,
     let ray_step=ray*step;
     var offset=0.0;
     if quality>0u {
-        var interleaved=pixel%vec2(8u);
-        if SCATTER_TEMPORAL {
-            interleaved=vec2<u32>(vec2<f32>(interleaved)+vec2(0.5)+scatter_view.canvas_scale_jitter.zw);
-        }
+        let interleaved=pixel%vec2(8u);
         offset=f32(screen_b8(interleaved))*step*(1.0/64.0);
     }
     let origin=scatter_view.camera_far.xyz;
@@ -77,8 +68,7 @@ fn scatter_opaque_light(kind:u32,pixel:vec2<u32>,ray:vec3<f32>,distance:f32,
             let position=fma(-light.direction,vec3(light.offset),light.position);
             scatter=scatter_integral(fma(ray,vec3(segment.x),origin),ray,position,segment.y);
         }
-        let uv=vec2<f32>(pixel)*scatter_view.position_to_view_texture.zw
-            *scatter_view.canvas_scale_jitter.xy;
+        let uv=vec2<f32>(pixel)*scatter_view.position_to_view_texture.zw;
         let first=textureSampleLevel(scatter_first_canvas,scatter_bilinear,uv,0.0).x;
         let second=textureSampleLevel(scatter_second_canvas,scatter_bilinear,uv,0.0).x;
         scatter*=scatter_turbulence(first,second,light);
@@ -116,8 +106,5 @@ fn scatter_opaque_light(kind:u32,pixel:vec2<u32>,ray:vec3<f32>,distance:f32,
             sums[kind]=scatter_add(sums[kind],scatter_opaque_light(kind,vec2<u32>(pixel.xy),ray,distance,light));
         }
     }
-    var result=scatter_resolve(sums[0],sums[1],sums[2]);
-    result=vec4(black_white_overlay(result.xyz,scatter_view.black_white.xyz,
-        scatter_view.black_white.w!=0.0,SCATTER_BW_EXCLUDED),result.w);
-    return result;
+    return scatter_resolve(sums[0],sums[1],sums[2]);
 }

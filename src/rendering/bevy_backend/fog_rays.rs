@@ -5,7 +5,7 @@ use bevy::{
     render::{render_resource::*, renderer::RenderDevice},
 };
 
-use super::fog::FogParameters;
+use super::{fog::FogParameters, shader_sources::RAY_TURBULENCE};
 
 #[derive(Clone, Copy, Default, ShaderType)]
 pub struct FogRayUniform {
@@ -38,7 +38,7 @@ impl FogRayUniform {
 pub struct FogRayPipelines {
     pub layout: BindGroupLayout,
     pub visibility: RenderPipeline,
-    scattering: [RenderPipeline; 2],
+    scattering: [RenderPipeline; RAY_TURBULENCE.len()],
 }
 impl FogRayPipelines {
     pub fn new(
@@ -129,10 +129,8 @@ impl FogRayPipelines {
         let depth = depth_format
             .map(|format| super::shadow_pipeline::depth_stencil_gpu(&prepared, format))
             .transpose()?;
-        let make = |visibility: bool, turbulence: bool| {
-            let constants = [
-                ("RAY_TURBULENCE", f64::from(u32::from(turbulence))),
-            ];
+        let make = |visibility: bool, switches: [(&str, u32); 1]| {
+            let constants = switches.map(|(key, value)| (key, f64::from(value)));
             crate::rendering::bevy_backend::pipeline_preparation::render(
                 device,
                 &RawRenderPipelineDescriptor {
@@ -186,8 +184,8 @@ impl FogRayPipelines {
             )
         };
         Ok(Self {
-            visibility: make(true, false),
-            scattering: [make(false, false), make(false, true)],
+            visibility: make(true, RAY_TURBULENCE[0]),
+            scattering: RAY_TURBULENCE.map(|switches| make(false, switches)),
             layout,
         })
     }

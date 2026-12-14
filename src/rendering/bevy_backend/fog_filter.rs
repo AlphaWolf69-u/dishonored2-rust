@@ -1,5 +1,6 @@
 //! Executable/shader-backed bilateral and Gaussian fog filtering pipelines.
 pub mod visibility;
+use super::shader_sources::FOG_FILTER;
 use bevy::{
     prelude::*,
     render::{
@@ -152,7 +153,7 @@ impl FogBlurUniform {
 }
 pub struct FogFilterPipelines {
     pub layout: BindGroupLayout,
-    pipelines: [RenderPipeline; 4],
+    pipelines: [RenderPipeline; FOG_FILTER.len()],
 }
 impl FogFilterPipelines {
     pub fn new(device: &RenderDevice) -> Self {
@@ -194,11 +195,8 @@ impl FogFilterPipelines {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipelines = std::array::from_fn(|index| {
-            let constants = [
-                ("FOG_GAUSSIAN", f64::from((index & 1) as u32)),
-                ("FOG_GODRAYS", f64::from((index >> 1) as u32)),
-            ];
+        let pipelines = FOG_FILTER.map(|switches| {
+            let constants = switches.map(|(key, value)| (key, f64::from(value)));
             crate::rendering::bevy_backend::pipeline_preparation::render(
                 device,
                 &RawRenderPipelineDescriptor {
