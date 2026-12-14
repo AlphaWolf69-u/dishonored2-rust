@@ -10,6 +10,8 @@ use std::{
 
 mod composed;
 mod inventory;
+#[path = "../src/rendering/material_surface/program.rs"]
+mod surface_program;
 #[path = "../src/rendering/particles/program.rs"]
 mod particle_program;
 #[path = "../src/rendering/bevy_backend/shader_sources.rs"]

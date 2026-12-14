@@ -214,6 +214,14 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
         i.rows
             .insert(format!("{name}|vertex|{entry}|{l}|vs={v},ps={f}|{a}|{b}"));
     };
+    use surface_program::Program;
+    let programs = Program::ALL
+        .iter()
+        .map(|&p| {
+            assert_eq!(Program::from_uniform(p as u32), p);
+            p.stages().forward(false, true)
+        })
+        .collect::<BTreeSet<_>>();
     let base =
         "VERTEX_OUTPUT_INSTANCE_INDEX VERTEX_POSITIONS VERTEX_UVS VERTEX_UVS_A DEPTH_PREPASS";
     let main="MESH_PIPELINE VERTEX_NORMALS VERTEX_TANGENTS AREA_LIGHT_LUTS VIEW_PROJECTION_NONSTANDARD SHADOW_FILTER_METHOD_GAUSSIAN";
@@ -263,26 +271,21 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                     for basis in ["", "DH2_DERIVED_BITANGENT"] {
                         let shared = format!("{shared} {main} DH2_AUTHORED_BASIS");
                         let vertex = format!("{shared} {skin} {hack} DH2_NORMAL_W {basis}");
-                        for (program, extra) in [
-                            ("", ""),
-                            ("DH2_VERTEX_PROBE", ""),
-                            ("DH2_VERTEX_PROBE", "DH2_SKIN"),
-                            ("", "DH2_HAIR"),
-                            ("DH2_EYE", ""),
-                            ("", "DH2_IGGY3D"),
-                        ] {
+                        for &stages in &programs {
+                            let program = stages.vertex;
+                            let extra = stages.fragment;
                             for fog in ["", "DH2_FOG_VERTEX"] {
                                 let fs=format!("{shared} DH2_LOCAL_SHADOWS DH2_SURFACE_ENABLED {program} {extra} {fog}");
                                 for opt in ["", "DH2_FAR_DEPTH", "DH2_VEGETATION_WIND"] {
                                     if opt == "DH2_FAR_DEPTH"
-                                        && (!program.is_empty() || !extra.is_empty())
+                                        && !Program::ALL
+                                            .iter()
+                                            .any(|p| p.sky() && p.stages() == stages)
                                     {
                                         continue;
                                     }
                                     if opt == "DH2_VEGETATION_WIND"
-                                        && (joints
-                                            || program != "DH2_VERTEX_PROBE"
-                                            || !extra.is_empty())
+                                        && (joints || stages != Program::Vegetation.stages())
                                     {
                                         continue;
                                     }
@@ -295,7 +298,7 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                                         "fragment",
                                         &layout,
                                     );
-                                    if extra == "DH2_IGGY3D" {
+                                    if stages == Program::InGameIggy.stages() {
                                         emit(
                                             "probe",
                                             vs.clone(),
@@ -306,7 +309,7 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                                             &layout,
                                         );
                                     }
-                                    if extra == "DH2_SKIN" {
+                                    if stages == Program::Skin.stages() {
                                         emit(
                                             "probe",
                                             vs.clone(),
@@ -322,7 +325,7 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                                             &layout,
                                         );
                                     }
-                                    if extra == "DH2_HAIR" {
+                                    if stages == Program::Hair.stages() {
                                         emit(
                                             "probe",
                                             vs.clone(),
@@ -386,7 +389,8 @@ fn meshes(i: &mut Inventory, lib: &mut Library) {
                             "VERTEX_UVS_B DH2_AUTHORED_BASIS"
                         };
                         let instances = if inst { "DH2_DECAL_INSTANCES" } else { "" };
-                        let flags=format!("{base} {main} {color} {shape} {instances} {projection} {fx} {fog} DH2_VERTEX_PROBE");
+                        let probe = Program::Default.stages().forward(true, true).vertex;
+                        let flags = format!("{base} {main} {color} {shape} {instances} {projection} {fx} {fog} {probe}");
                         for basis in ["DH2_NORMAL_W", "DH2_NORMAL_W DH2_DERIVED_BITANGENT"] {
                             let attrs = if depth_box { "" } else { basis };
                             let vs = format!("{flags} {skin} {attrs} DH2_DECAL");

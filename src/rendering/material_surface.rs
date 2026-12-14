@@ -40,33 +40,8 @@ pub const TEXTURE_PARAMETERS: [&str; 35] = [
     "clouddepth",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-pub enum Program {
-    Unsupported = 0,
-    Default = 1,
-    Vegetation = 2,
-    Water = 3,
-    Vista = 4,
-    InteriorVolume = 5,
-    Filling = 6,
-    Sky = 7,
-    Clouds = 8,
-    SimpleSprite = 9,
-    BoatVolume = 10,
-    /// arkSSSRender: BRDF_skin lighting whose diffuse irradiance is blurred
-    /// by the material's sssProgram (arkSSSBlur) before taking the albedo.
-    Skin = 11,
-    /// arkHair: BRDF_hair (two shifted Kajiya-Kay lobes on the flow-map
-    /// tangent), drawn as an alpha surface.
-    Hair = 12,
-    /// arkEyeball: BRDF_eye (refracted iris UVs, sclera SSS lookup, SSBump
-    /// iris occlusion, cornea Ward specular and two camera-relative fake
-    /// specular lights).
-    Eye = 13,
-    ///arkInGameIggy: premultiplied world-movie colour, after tone mapping.
-    InGameIggy = 14,
-}
+mod program;
+pub use program::Program;
 
 /// arkEyeball / BRDF_eye inputs. Defaults are the installed renderParm
 /// declarations.

@@ -239,6 +239,7 @@ pub(super) fn specialize_model_depth_hack(
     Ok(())
 }
 
+use crate::material_surface::Program;
 use surface_gpu::SurfaceKey;
 
 ///Single-output world movies consume target0 blend plus stencil, depth and
@@ -273,31 +274,20 @@ impl From<&ProbeExtension> for ProbeKey {
     }
 }
 
-pub(super) fn specialize_surface(
-    descriptor: &mut RenderPipelineDescriptor,
-    key: surface_gpu::SurfaceKey,
-) {
-    if key.program == 14 {
-        //The already-batched draw moves to the post-tone world-movie list.
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("DH2_IGGY3D".into());
-        }
-    }
-    if key.vertex_fog && !descriptor.vertex.shader_defs.iter().any(
-        |value| matches!(value,bevy::shader::ShaderDefVal::Bool(name,true) if name=="PREPASS_PIPELINE")
-    ) {
+fn specialize_surface(descriptor: &mut RenderPipelineDescriptor, key: SurfaceKey) {
+    let prepass = descriptor.vertex.shader_defs.iter().any(
+        |value| matches!(value, bevy::shader::ShaderDefVal::Bool(name, true) if name == "PREPASS_PIPELINE"),
+    );
+    if key.vertex_fog && !prepass {
         descriptor.vertex.shader_defs.push("DH2_FOG_VERTEX".into());
-        if let Some(fragment)=descriptor.fragment.as_mut() {fragment.shader_defs.push("DH2_FOG_VERTEX".into());}
+        if let Some(fragment) = descriptor.fragment.as_mut() {
+            fragment.shader_defs.push("DH2_FOG_VERTEX".into());
+        }
     }
     // Bevy omits opaque depth-only fragments unless its alpha-mask flag is
     // set. These original programs discard procedurally even with ONE/ZERO
     // blending: liquid clips its fill level; sky never contributes Z.
-    if matches!(key.program, 6 | 7 | 8)
-        && descriptor.fragment.is_none()
-        && descriptor.vertex.shader_defs.iter().any(
-            |v| matches!(v,bevy::shader::ShaderDefVal::Bool(name,true) if name=="PREPASS_PIPELINE"),
-        )
-    {
+    if prepass && descriptor.fragment.is_none() && (key.program == Program::Filling || key.program.sky()) {
         descriptor.fragment = Some(bevy::render::render_resource::FragmentState {
             shader: PROBE_PREPASS_SHADER_HANDLE,
             shader_defs: descriptor.vertex.shader_defs.clone(),
@@ -340,7 +330,7 @@ pub(super) fn specialize_surface(
             .push(crate::rendering::bevy_backend::particle_meshes::instance_layout());
         descriptor.immediate_size = crate::rendering::bevy_backend::particle_meshes::IMMEDIATE_SIZE;
     }
-    if matches!(key.program, 7 | 8) {
+    if key.program.sky() {
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             depth.depth_write_enabled = Some(false);
         }
@@ -350,35 +340,33 @@ pub(super) fn specialize_surface(
     }
 }
 
-/// arkSSSRender writes its specular to hdrBuffer and its diffuse irradiance
-/// to sssBuffer (FUN_140311aa0 binds both for the sssSurf list), and the
-/// main colour pass carries both targets plus the host's sssSurface target.
-/// Only skin programs unmask them; other opaque programs leave them as is.
-fn specialize_skin(descriptor: &mut RenderPipelineDescriptor, key: surface_gpu::SurfaceKey) {
-    if key.program == 12 {
-        // arkHair: BRDF_hair in the light loop and its program textures.
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("DH2_HAIR".into());
-        }
+/// Forward programs share the inventory's vertex/fragment interface.
+/// Prepasses have their own material shader and never take these switches.
+fn specialize_forward(
+    descriptor: &mut RenderPipelineDescriptor,
+    layout: &MeshVertexBufferLayoutRef,
+    program: Program,
+) {
+    let Some(fragment) = descriptor.fragment.as_mut() else { return };
+    let decal = fragment.shader == DECAL_SHADER_HANDLE;
+    if !decal && fragment.shader != PROBE_SHADER_HANDLE {
         return;
     }
-    if key.program == 13 {
-        // arkEyeball: BRDF_eye in the light loop; the VS exports the eye
-        // joint's axis (@eye_EyeDir).
-        descriptor.vertex.shader_defs.push("DH2_EYE".into());
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("DH2_EYE".into());
-        }
+    fragment.shader_defs.push("DH2_LOCAL_SHADOWS".into());
+    let basis = layout.0.contains(Mesh::ATTRIBUTE_NORMAL) && layout.0.contains(Mesh::ATTRIBUTE_TANGENT);
+    let stages = program.stages().forward(decal, basis);
+    if !stages.vertex.is_empty() {
+        descriptor.vertex.shader_defs.push(stages.vertex.into());
+        fragment.shader_defs.push(stages.vertex.into());
+    }
+    if decal {
         return;
     }
-    if key.program != 11 {
-        return;
+    if !stages.fragment.is_empty() {
+        fragment.shader_defs.push(stages.fragment.into());
     }
-    let Some(fragment) = descriptor.fragment.as_mut() else {
-        return;
-    };
-    fragment.shader_defs.push("DH2_SKIN".into());
-    if fragment.targets.len() == 3 {
+    // FUN_140311aa0 writes skin specular and diffuse to separate buffers.
+    if program == Program::Skin && fragment.targets.len() == 3 {
         fragment.shader_defs.push("DH2_SSS_TARGETS".into());
         for target in fragment.targets[1..].iter_mut().flatten() {
             target.write_mask = bevy::render::render_resource::ColorWrites::ALL;
@@ -431,28 +419,6 @@ pub(super) fn authored_basis_pipeline(
     Ok(())
 }
 
-pub(super) fn specialize_vertex_lighting(
-    descriptor: &mut RenderPipelineDescriptor,
-    layout: &MeshVertexBufferLayoutRef,
-    key: surface_gpu::SurfaceKey,
-) {
-    let lighting = matches!(key.program, 1 | 2 | 6 | 11)
-        && layout.0.contains(Mesh::ATTRIBUTE_NORMAL)
-        && layout.0.contains(Mesh::ATTRIBUTE_TANGENT)
-        && descriptor.fragment.as_ref().is_some_and(|fragment| {
-            fragment.shader == PROBE_SHADER_HANDLE || fragment.shader == DECAL_SHADER_HANDLE
-        });
-    if lighting {
-        descriptor
-            .vertex
-            .shader_defs
-            .push("DH2_VERTEX_PROBE".into());
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("DH2_VERTEX_PROBE".into());
-        }
-    }
-}
-
 pub(super) fn depth_prepass_material_keys() -> bevy::pbr::DepthPrepassMaterialKeys {
     let mut keys = bevy::pbr::DepthPrepassMaterialKeys::default();
     keys.register::<super::ProbeMaterial>(|mut key| {
@@ -465,7 +431,7 @@ pub(super) fn depth_prepass_material_keys() -> bevy::pbr::DepthPrepassMaterialKe
     // arkHair keeps its zPrePass slot (finalize_material_programs clears
     // nothing for hairType) and draws in the opaque depth prepass at
     // r_hairAlphaTestOpaque (original menu capture events 691-763).
-    keys.register_blended_prepass::<super::ProbeMaterial>(|key| key.extension.surface.program == 12);
+    keys.register_blended_prepass::<super::ProbeMaterial>(|key| key.extension.surface.program == Program::Hair);
     keys
 }
 
@@ -484,12 +450,7 @@ impl MaterialExtension for ProbeExtension {
         layout: &MeshVertexBufferLayoutRef,
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let forward = descriptor.fragment.as_ref().is_some_and(|f| f.shader == PROBE_SHADER_HANDLE);
-        if forward {
-            descriptor.fragment.as_mut().unwrap().shader_defs.push("DH2_LOCAL_SHADOWS".into());
-            specialize_vertex_lighting(descriptor, layout, key.bind_group_data.surface);
-            specialize_skin(descriptor, key.bind_group_data.surface);
-        }
+        specialize_forward(descriptor, layout, key.bind_group_data.surface.program);
         specialize_surface(descriptor, key.bind_group_data.surface);
         if let Some(movie) = key.bind_group_data.world_movie {
             let state = movie.state();
@@ -800,10 +761,7 @@ impl MaterialExtension for DecalExtension {
         key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.vertex.shader_defs.push("DH2_DECAL".into());
-        if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("DH2_LOCAL_SHADOWS".into());
-        }
-        specialize_vertex_lighting(descriptor, layout, key.bind_group_data.surface);
+        specialize_forward(descriptor, layout, key.bind_group_data.surface.program);
         specialize_surface(descriptor, key.bind_group_data.surface);
         if key.bind_group_data.projection != 0 {
             // Naga Oil's #ifdef checks presence, even for Bool(false).

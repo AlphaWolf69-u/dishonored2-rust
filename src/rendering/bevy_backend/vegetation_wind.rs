@@ -72,9 +72,9 @@ pub fn instance_words(
 pub fn specialize(
     descriptor: &mut RenderPipelineDescriptor,
     layout: &MeshVertexBufferLayoutRef,
-    program: u32,
+    program: crate::material_surface::Program,
 ) -> Result<(), SpecializedMeshPipelineError> {
-    if program != 2
+    if program != crate::material_surface::Program::Vegetation
         || !(layout.0.contains(VEGETATION_POSITION)
             && layout.0.contains(VEGETATION_NORMAL)
             && layout.0.contains(VEGETATION_COLOR))

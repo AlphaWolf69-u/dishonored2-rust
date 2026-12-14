@@ -1,7 +1,7 @@
 //! GPU inputs for the ordinary arkDefault/arkDecal layer branch.
 use bevy::{prelude::*, render::render_resource::ShaderType};
 
-use crate::material_surface::Surface;
+use crate::material_surface::{Program, Surface};
 
 const DIRECT_SHADER: Handle<bevy::shader::Shader> =
     bevy::asset::uuid_handle!("2dc96760-8a79-41cb-bd11-c3fc029c6705");
@@ -124,7 +124,7 @@ pub struct SurfaceUniform {
 /// Layer, lighting and texture switches are already in the GPU surface record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceKey {
-    pub program: u32,
+    pub program: Program,
     pub alpha_test: bool,
     pub vertex_fog: bool,
     pub far_depth: bool,
@@ -132,7 +132,7 @@ pub struct SurfaceKey {
 }
 impl SurfaceKey {
     pub fn depth_needs_material(self) -> bool {
-        self.program != 1 || self.alpha_test || self.particle_instances
+        self.program != Program::Default || self.alpha_test || self.particle_instances
     }
     pub fn depth_prepass(self) -> Self {
         Self { vertex_fog: false, ..self }
@@ -141,11 +141,12 @@ impl SurfaceKey {
 
 impl From<&SurfaceUniform> for SurfaceKey {
     fn from(surface: &SurfaceUniform) -> Self {
+        let program = Program::from_uniform(surface.misc.z);
         Self {
-            program: surface.misc.z,
+            program,
             alpha_test: surface.misc.w & 1 != 0,
             vertex_fog: surface.misc.w & 24 == 24,
-            far_depth: surface.misc.z == 7 || (surface.misc.z == 8 && surface.sky[4].x != 0.0),
+            far_depth: program.far_depth(surface.sky[4].x != 0.0),
             particle_instances: surface.particle_instances.x != 0,
         }
     }

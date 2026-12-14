@@ -98,8 +98,12 @@ A standalone WGSL file in `assets/shaders` with an inferred layout and a single
 vertex/fragment pair or compute entries is picked up by the build. Declare
 multi-file programs, explicit layouts, custom stage pairings and override
 domains in `shader_build/inventory.rs`. Put shared source generation in
-`src/rendering/bevy_backend/shader_sources.rs`. Register changes to mesh,
-material and depth interfaces in `shader_build/composed.rs`. The checks in
+`src/rendering/bevy_backend/shader_sources.rs`. The material program table in
+`src/rendering/material_surface/program.rs`
+supplies both the renderer and the build with their stage switches. Cargo
+enumerates every row and shares stages for programs with identical interfaces.
+Register changes to mesh and depth interfaces in `shader_build/composed.rs`.
+The checks in
 `coverage.rs` reject missing entries and overrides per source, unknown switches and direct
 pipeline constructor calls in the rewrite. They cannot infer legal combinations
 from arbitrary Rust control flow. The build also checks entry points in vendored Bevy render, core pipeline, PBR, UI and post-processing sources. Optional engine passes that the client does not use are listed in `check_host`.
