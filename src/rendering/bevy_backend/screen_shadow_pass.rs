@@ -630,7 +630,7 @@ fn render_screen_shadow(
                 queue.write_buffer(&buffer.buffer, 0, &neutral.data.unwrap());
             }
             if last_error.as_ref() != Some(&error) {
-                warn!("Screen shadows pending: {error}");
+                debug!("Screen shadows pending: {error}");
                 *last_error = Some(error);
             }
         }

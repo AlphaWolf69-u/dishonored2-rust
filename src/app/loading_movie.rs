@@ -67,6 +67,11 @@ impl Movie {
         // name. Reading it from the map-info root returns the movie's default
         // placeholder instead of the authored localization key.
         let mission_summary = translate_display(info, "m_missionSummary", &mission_name);
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            eprintln!(
+                "LOADING_MOVIE mission_name={mission_name:?} mission_summary={mission_summary:?}"
+            );
+        }
         let layout = match atom(info, "m_layoutType").unwrap_or("ARK_UI_LOADSCREEN_TYPE_DEFAULT") {
             "ARK_UI_LOADSCREEN_TYPE_DEFAULT" | "0" => 0,
             "ARK_UI_LOADSCREEN_TYPE_NO_TIPS" | "1" => 1,

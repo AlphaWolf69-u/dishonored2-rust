@@ -284,7 +284,7 @@ pub(super) fn collect_particle_casters(
         }
         Err(error) => {
             if output.error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", "Particle shadow casters pending: {error}");
+                debug!(target: "dh2::shadows", "Particle shadow casters pending: {error}");
                 output.error = Some(error);
             }
         }
@@ -656,7 +656,7 @@ pub(super) fn collect_model_casters(
         }
         Err(error) => {
             if output.error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", frame = frame_count.0, "Model caster collection pending: {error}");
+                debug!(target: "dh2::shadows", frame = frame_count.0, "Model caster collection pending: {error}");
                 output.error = Some(error);
             }
         }
@@ -1763,7 +1763,7 @@ pub(super) fn prepare_parallel_model_draws(
         }
         Err(error) => {
             if output.last_error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", frame = frame.frame, "Model shadow submissions pending: {error}");
+                debug!(target: "dh2::shadows", frame = frame.frame, "Model shadow submissions pending: {error}");
                 output.last_error = Some(error);
             }
         }
@@ -1984,7 +1984,7 @@ pub(super) fn prepare_parallel_world_draws(
         }
         Err(error) => {
             if draws.last_error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", frame = frame.frame, "Parallel BWM submissions pending: {error}");
+                debug!(target: "dh2::shadows", frame = frame.frame, "Parallel BWM submissions pending: {error}");
                 draws.last_error = Some(error);
             }
         }
