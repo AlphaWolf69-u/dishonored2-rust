@@ -505,6 +505,7 @@ fn request_inner(
             | "idDynamicEntity"
             | "arkBreakable"
             | "arkGrenade"
+            | "arkPickup"
             | "arkAIWorld"
             | "arkAICue"
     ) {

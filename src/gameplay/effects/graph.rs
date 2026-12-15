@@ -1698,6 +1698,7 @@ impl FxGraphRuntime {
             "arkKisculeNodeNamedVariableFloat"
             | "arkKisculeNodeNamedVariableBool"
             | "arkKisculeNodeNamedVariableInt"
+            | "arkKisculeNodeNamedVariableTime"
             | "arkKisculeNodeNamedVariableVec3"
             | "arkKisculeNodeNamedVariableEntityReference"
             | "arkKisculeNodeNamedVariableListEntityReference"
