@@ -1,6 +1,6 @@
 //! Shared variable and entity inputs for authored event graphs. Domain owners
 //! retain node state and decide which actions to execute.
-use crate::assets::entities::event_graph::{atom, Node, Port};
+use crate::assets::entities::event_graph::{Node, Port, atom};
 
 /// The Kiscule manager owns a startup stack and two alternating update
 /// stacks (7bf290 / 7c10b0). Ordinary callbacks enqueue into the current
@@ -137,6 +137,12 @@ pub trait GraphInputs {
     fn graph_nodes(&self) -> &[Node];
     fn graph_owner(&self) -> &str;
     fn random_sample(&self, node: u32) -> Option<f32>;
+    /// Integer random producers keep their generator ownership in the graph
+    /// runtime. Domains without an RNG retain the ordinary unsupported-value
+    /// result instead of fabricating a seed.
+    fn random_integer(&self, _node: &Node, _min: i32, _max: i32) -> Result<Option<i32>, String> {
+        Ok(None)
+    }
     fn named_value(&self, name: &str) -> Result<Option<f32>, String>;
     /// Instance owners expose typed named and declaration outputs here. Other
     /// graph domains retain their existing variable readers.
@@ -413,6 +419,26 @@ pub trait GraphInputs {
                 _ => {}
             }
         }
+        if node.class == "arkKisculeNodeLogicGateOr" {
+            let mut any = false;
+            let mut found = false;
+            for input in node
+                .ports
+                .iter()
+                .filter(|input| input.kind == "InputVariable")
+            {
+                found = true;
+                let value = if let Some(&(source, output)) = input.links.first() {
+                    self.boolean(source, output, depth + 1)?
+                } else {
+                    matches!(atom(&node.params, &input.name), Some("true"))
+                };
+                any |= value;
+            }
+            if found {
+                return Ok(any);
+            }
+        }
         Ok(self.number(id, port.id, depth)? != 0.)
     }
     fn boolean_input(&self, node: &Node, name: &str, default: bool) -> Result<bool, String> {
@@ -464,6 +490,22 @@ pub trait GraphInputs {
                     .unwrap_or("-1")
                     .parse()
                     .map_err(|_| "invalid gate count".into())
+            }
+            "arkKisculeNodeRandomTime" => {
+                let parameter = |names: &[&str]| {
+                    names
+                        .iter()
+                        .find_map(|name| atom(&node.params, name))
+                        .unwrap_or("0")
+                };
+                let min = parameter(&["m_min", "m_minTime", "m_minMilliseconds"])
+                    .parse()
+                    .map_err(|_| "invalid random-time minimum".to_owned())?;
+                let max = parameter(&["m_max", "m_maxTime", "m_maxMilliseconds"])
+                    .parse()
+                    .map_err(|_| "invalid random-time maximum".to_owned())?;
+                self.random_integer(node, min, max)?
+                    .ok_or("random-time generator is not connected".into())
             }
             _ => Err(format!("unsupported integer binding {}", node.class)),
         }

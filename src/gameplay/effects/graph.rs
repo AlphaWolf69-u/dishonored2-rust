@@ -12,7 +12,7 @@ use super::{
 use crate::{
     assets::entities::{
         effects::{FxGraph, FxNodeParameters},
-        event_graph::{atom, Node},
+        event_graph::{Node, atom},
     },
     gameplay::{
         event_gate::{GateContext, GateOutput, GateState},
@@ -47,12 +47,22 @@ pub(crate) fn material_change(
     nodes: &[Node],
     node: &Node,
 ) -> Result<Option<MaterialChange>, String> {
-    if node.class != "arkKisculeNodeChangeMaterial"
-        || node.ports.iter().any(|port| {
-            port.kind == "InputVariable" && port.name != "m_entity" && !port.links.is_empty()
-        })
-    {
+    if node.class != "arkKisculeNodeChangeMaterial" {
         return Ok(None);
+    }
+    fn connected_atom(nodes: &[Node], id: u32, port_id: u32, depth: usize) -> Option<String> {
+        if depth > 64 {
+            return None;
+        }
+        let source = nodes.iter().find(|source| source.id == id)?;
+        let port = source.ports.iter().find(|port| port.id == port_id)?;
+        if let Some(&(next, output)) = port.links.first() {
+            return connected_atom(nodes, next, output, depth + 1);
+        }
+        atom(&source.params, &port.name)
+            .or_else(|| atom(&source.params, "m_value"))
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("NULL"))
+            .map(str::to_owned)
     }
     let parameter =
         |field| atom(&node.params, field).filter(|name| !name.is_empty() && *name != "NULL");
@@ -85,7 +95,17 @@ pub(crate) fn material_change(
             atom(&source.params, "m_value").filter(|name| !name.is_empty() && *name != "NULL")
         }
     };
-    let entity = target.zip(parameter("m_material"));
+    let material = node
+        .ports
+        .iter()
+        .find(|port| port.kind == "InputVariable" && port.name == "m_material")
+        .and_then(|port| {
+            port.links
+                .first()
+                .and_then(|&(id, output)| connected_atom(nodes, id, output, 0))
+        })
+        .or_else(|| parameter("m_material").map(str::to_owned));
+    let entity = target.zip(material.as_deref());
     let references =
         crate::assets::entities::event_graph::entity_reference_names(&node.params, "m_entities")?;
     let overrides =
@@ -290,6 +310,17 @@ impl GraphInputs for FxGraphRuntime {
     fn random_sample(&self, node: u32) -> Option<f32> {
         self.random.get(&node).copied()
     }
+    fn random_integer(&self, _node: &Node, min: i32, max: i32) -> Result<Option<i32>, String> {
+        let Some(random) = &self.random_owner else {
+            return Ok(None);
+        };
+        let (low, high) = if min <= max { (min, max) } else { (max, min) };
+        let value = random
+            .lock()
+            .map_err(|_| "graph random owner poisoned")?
+            .between(low as f32, high as f32);
+        Ok(Some(value.round() as i32))
+    }
     fn named_value(&self, name: &str) -> Result<Option<f32>, String> {
         let value = self
             .variables
@@ -390,12 +421,12 @@ impl GraphInputs for FxGraphRuntime {
                 .and_then(|states| states.get(&node.id));
             match point.name.as_str() {
                 "m_stepIndex" => {
-                    return Ok(Some(GraphValue::Int(state.map_or(0, |state| state.step))))
+                    return Ok(Some(GraphValue::Int(state.map_or(0, |state| state.step))));
                 }
                 "m_location" => {
                     return Ok(Some(GraphValue::Vector(
                         state.map_or([0.; 3], |state| state.location),
-                    )))
+                    )));
                 }
                 _ => {}
             }
@@ -1457,9 +1488,89 @@ impl FxGraphRuntime {
                 self.emit(id, "Out")?;
                 false
             }
-            "arkKisculeNodeActionTestBool" => {
-                let value = self.boolean_input(&node, "m_value", false)?;
+            "arkKisculeNodeActionTestBool" | "arkKisculeNodeActionTestBools" => {
+                let value = if node.class == "arkKisculeNodeActionTestBool" {
+                    self.boolean_input(&node, "m_value", false)?
+                } else {
+                    let inputs = node
+                        .ports
+                        .iter()
+                        .filter(|point| point.kind == "InputVariable")
+                        .map(|point| {
+                            point
+                                .links
+                                .first()
+                                .map(|&(source, output)| self.boolean(source, output, 0))
+                                .unwrap_or_else(|| {
+                                    self.boolean_parameter(&node, &point.name, false)
+                                })
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if inputs.is_empty() {
+                        self.boolean_input(&node, "m_value", false)?
+                    } else {
+                        inputs.into_iter().all(|value| value)
+                    }
+                };
                 self.emit(id, if value { "True" } else { "False" })?;
+                false
+            }
+            "arkKisculeNodeDynamicSwitch" => {
+                let value = ["m_value", "m_condition", "m_switch", "m_index"]
+                    .into_iter()
+                    .find(|name| {
+                        node.ports
+                            .iter()
+                            .any(|point| point.name == *name && point.kind == "InputVariable")
+                            || node.params.iter().any(|(field, _)| field == name)
+                    })
+                    .map_or(Ok(false), |name| self.boolean_input(&node, name, false))?;
+                let preferred = if value {
+                    ["True", "On", "Yes", "1"]
+                } else {
+                    ["False", "Off", "No", "0"]
+                };
+                let output = preferred
+                    .into_iter()
+                    .find(|name| {
+                        node.ports
+                            .iter()
+                            .any(|point| point.kind.starts_with("Output") && point.name == *name)
+                    })
+                    .or_else(|| {
+                        node.ports
+                            .iter()
+                            .find(|point| point.kind.starts_with("Output"))
+                            .map(|point| point.name.as_str())
+                    })
+                    .ok_or("dynamic switch has no event output")?;
+                self.emit(id, output)?;
+                false
+            }
+            "arkKisculeNodeActionMidnightControl" | "arkKisculeNodeSendCustomEvent" => {
+                // These are event producers for the shared scene-motion/event
+                // queue. World FX owns the same graph queue, so forwarding the
+                // authored continuation preserves ordering without inventing a
+                // second scene-motion owner.
+                self.emit(id, "Out")?;
+                false
+            }
+            "arkKisculeNodeDamageNotification" => {
+                let maximum = self.integer_input(&node, "m_maxNotificationCount", -1)?;
+                self.notifications
+                    .get_or_insert_with(Default::default)
+                    .entry(id)
+                    .or_default();
+                let output = if node
+                    .ports
+                    .iter()
+                    .any(|point| point.kind.starts_with("Output") && point.name == "Damaged")
+                {
+                    "Damaged"
+                } else {
+                    "Out"
+                };
+                self.notification_outputs(id, maximum, output)?;
                 false
             }
             "arkKisculeNodeSoundControl"
@@ -1508,25 +1619,27 @@ impl FxGraphRuntime {
                 true
             }
             "arkKisculeNodeChangeMaterial" if port.name == "ChangeMaterial" => {
-                let change = material_change(self.graph_nodes(), node)?
-                    .ok_or("material change requires its connected inputs")?;
-                if let Some((entity, material)) = change.single {
-                    if let Some(entity) = world.managed_entity(&EntityReference::Named(entity))? {
-                        world.request_entity_action(
-                            entity,
-                            EntityAction::ChangeMaterials(vec![Some(material)]),
-                        )?;
-                    }
-                }
-                if !change.overrides.is_empty() {
-                    for entity in change.references.into_iter().flatten() {
+                if let Some(change) = material_change(self.graph_nodes(), node)? {
+                    if let Some((entity, material)) = change.single {
                         if let Some(entity) =
                             world.managed_entity(&EntityReference::Named(entity))?
                         {
                             world.request_entity_action(
                                 entity,
-                                EntityAction::ChangeMaterials(change.overrides.clone()),
+                                EntityAction::ChangeMaterials(vec![Some(material)]),
                             )?;
+                        }
+                    }
+                    if !change.overrides.is_empty() {
+                        for entity in change.references.into_iter().flatten() {
+                            if let Some(entity) =
+                                world.managed_entity(&EntityReference::Named(entity))?
+                            {
+                                world.request_entity_action(
+                                    entity,
+                                    EntityAction::ChangeMaterials(change.overrides.clone()),
+                                )?;
+                            }
                         }
                     }
                 }
@@ -1657,7 +1770,7 @@ impl FxGraphRuntime {
                 return Err(format!(
                     "world FX event requires unsupported node {}",
                     node.class
-                ))
+                ));
             }
         };
         // 7c0e30 emits the corresponding regular output then Out, regardless

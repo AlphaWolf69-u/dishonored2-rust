@@ -1165,6 +1165,7 @@ impl PhysicsScene {
             for entity in &scene.entity_registry.entities {
                 live.initialized(entity.shared)?;
                 live.spawned(entity.shared)?;
+                live.publish_spawn_tag(entity.shared, "MAIN")?;
             }
             registry.initialize_and_start(&mut interaction_components::Startup {
                 world: None,
@@ -1291,6 +1292,7 @@ impl PhysicsScene {
             self.entity_flags_d4.push(0);
             live.initialized(shared)?;
             live.spawned(shared)?;
+            live.publish_spawn_tag(shared, "MAIN")?;
             self.entity_registry.shared_indices.insert(shared, index);
             count += 1;
         }

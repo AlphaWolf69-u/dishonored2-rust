@@ -1,5 +1,5 @@
 //!712da0/714560/714cd0/7149b0 on the existing canonical bodies and registry.
-use bevy::log::warn;
+use bevy::log::{debug, warn};
 
 use super::*;
 use crate::{
@@ -653,9 +653,15 @@ impl PhysicsScene {
             {
                 //Preserve the previous explicit provider boundary; no fake
                 //started component or weld/tether/articulated reinterpretation.
-                warn!(
-                    "constraint {} {} remains unhosted: actual motor/atom/joint provider required",
-                    binding.entity, binding.slot
+                debug!(
+                    "constraint {} {} is inactive because its authored solver rows have no host: endpoints={:?} joints={:?} linear={} angular={} motor={}",
+                    binding.entity,
+                    binding.slot,
+                    binding.definition.endpoints(),
+                    binding.definition.joints(),
+                    binding.definition.settings().linear_constraint,
+                    binding.definition.settings().angular_constraint,
+                    binding.definition.settings().motor.is_some(),
                 );
                 continue;
             }
