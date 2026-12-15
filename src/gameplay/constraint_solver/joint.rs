@@ -31,7 +31,7 @@ impl BodyInput<'_> {
         self.inverse_mass
             .map(|v| f32::from_bits(u32::from(v) << 16))
     }
-    fn constraint_body(self) -> ConstraintBody {
+    pub(crate) fn constraint_body(self) -> ConstraintBody {
         let mass = self.inverse_mass_values();
         ConstraintBody {
             principal: transpose(physworld::quaternion_basis(self.pose.orientation)),
@@ -101,7 +101,8 @@ pub(crate) struct Joint {
     pub(crate) previous_friction_value: f32,
 }
 pub(crate) struct JointRows {
-    pub(crate) angular: [AngularLockRow; 2],
+    pub(crate) angular: [AngularLockRow; 3],
+    pub(crate) angular_count: usize,
     pub(crate) motor: Option<AngularMotorRow>,
     pub(crate) limit: Option<AngularLimitRow>,
     pub(crate) friction: Option<AngularFrictionRow>,
@@ -218,7 +219,7 @@ impl Joint {
         let axis = self.settings.angular_axis;
         let perpendicular = (axis + 1) % 3;
         let other = (axis + 2) % 3;
-        let angular = [
+        let lock = |axis: usize, other: usize, perpendicular: usize| {
             solver::angular_lock_row(
                 ca,
                 cb,
@@ -227,17 +228,19 @@ impl Joint {
                 xyz(fb[perpendicular]),
                 inverse_step_tau,
                 step.damping,
-            ),
-            solver::angular_lock_row(
-                ca,
-                cb,
-                xyz(fa[axis]),
-                xyz(fb[perpendicular]).map(|v| -v),
-                xyz(fb[other]),
-                inverse_step_tau,
-                step.damping,
-            ),
-        ];
+            )
+        };
+        let angular = if self.settings.angular_constraint == "ANGULAR_CONSTRAINT_FIXED" {
+            [lock(0, 1, 2), lock(1, 2, 0), lock(2, 0, 1)]
+        } else {
+            [
+                lock(axis, other, perpendicular),
+                lock(axis, perpendicular, other),
+                lock(axis, other, perpendicular),
+            ]
+        };
+        let angular_count =
+            usize::from(self.settings.angular_constraint == "ANGULAR_CONSTRAINT_FIXED") + 2;
         // Actual owning entity seconds; the caller supplies its canonical timespace delta.
         let scale = entity_seconds / step.seconds;
         let measured = if entity_seconds > 0. {
@@ -333,6 +336,7 @@ impl Joint {
         });
         JointRows {
             angular,
+            angular_count,
             motor,
             limit,
             friction,
@@ -440,7 +444,7 @@ pub(crate) fn solve_hinge(
             &mut rows.limit_impulse,
         );
     }
-    for row in rows.angular {
+    for row in rows.angular.into_iter().take(rows.angular_count) {
         row.solve(&mut angular_a, &mut angular_b);
     }
     a.angular = vector(angular_a.current);

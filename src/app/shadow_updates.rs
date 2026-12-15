@@ -1086,7 +1086,7 @@ pub(super) fn prepare_screen_shadow_frame(
         }
         Err(error) => {
             if last_error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", revision = frame.revision, "Screen frame pending: {error}");
+                debug!(target: "dh2::shadows", revision = frame.revision, "Screen frame pending: {error}");
                 *last_error = Some(error);
             }
         }
@@ -1263,7 +1263,7 @@ pub(super) fn publish_parallel_shadow_frame(
         }
         Err(error) => {
             if last_error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", frame = ?cpu.current.as_ref().map(|frame| frame.frame), "Directional atlas frame pending: {error}");
+                debug!(target: "dh2::shadows", frame = ?cpu.current.as_ref().map(|frame| frame.frame), "Directional atlas frame pending: {error}");
                 *last_error = Some(error.clone());
             }
             output.state = shadow_pass::ShadowSceneState::Unavailable(error);
@@ -2582,7 +2582,7 @@ pub(super) fn prepare_parallel_shadow_cpu(
         }
         Err(error) => {
             if cpu.last_error.as_ref() != Some(&error) {
-                warn!(target: "dh2::shadows", frame = frame_count.0,
+                debug!(target: "dh2::shadows", frame = frame_count.0,
                     extent = ?cpu.last_shadow_extent, "Parallel CPU frame pending: {error}");
                 cpu.last_error = Some(error);
             }

@@ -62,12 +62,11 @@ impl Movie {
                 }
             };
         let mission_name = translate_display(info, "m_missionName", map);
-        let title = format!(
-            "{} - {}",
-            int(info, "m_missionIndex", -1),
-            mission_name
-        );
-        let mission_summary = translate_display(&edit, "m_missionSummary", &mission_name);
+        let title = format!("{} - {}", int(info, "m_missionIndex", -1), mission_name);
+        // The summary is part of arkLoadingScreenInfo_t alongside the mission
+        // name. Reading it from the map-info root returns the movie's default
+        // placeholder instead of the authored localization key.
+        let mission_summary = translate_display(info, "m_missionSummary", &mission_name);
         let layout = match atom(info, "m_layoutType").unwrap_or("ARK_UI_LOADSCREEN_TYPE_DEFAULT") {
             "ARK_UI_LOADSCREEN_TYPE_DEFAULT" | "0" => 0,
             "ARK_UI_LOADSCREEN_TYPE_NO_TIPS" | "1" => 1,
@@ -159,12 +158,7 @@ impl Movie {
             reported: false,
         })
     }
-    pub fn frame(
-        &mut self,
-        dt: f64,
-        progress: f64,
-        ready: bool,
-    ) -> Result<Frame, String> {
+    pub fn frame(&mut self, dt: f64, progress: f64, ready: bool) -> Result<Frame, String> {
         if ready && !self.completed {
             if self.wait {
                 self.player

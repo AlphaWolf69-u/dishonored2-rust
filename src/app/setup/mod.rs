@@ -1639,6 +1639,7 @@ pub(super) fn prepare(
         )),
         camera,
         renderer_msaa,
+        bevy::camera::ShadowLodOrigin,
     ));
     camera_entity.insert(crate::rendering::bevy_backend::fog::FogCamera);
     if coarse_depth_source {

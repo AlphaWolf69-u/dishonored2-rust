@@ -328,13 +328,17 @@ pub fn record(message: &str) {
 }
 
 pub fn log_layer(_: &mut bevy::app::App) -> Option<bevy::log::BoxedLayer> {
-    use bevy::log::tracing_subscriber::Layer;
+    use bevy::log::tracing_subscriber::{filter::filter_fn, Layer};
     let timeline =
         super::system_timeline::enabled().then_some(super::system_timeline::SystemTimeline);
     let session = SESSION_LOG.get().map(|_| {
         bevy::log::tracing_subscriber::fmt::layer()
             .with_ansi(false)
             .with_writer(SessionOutput)
+            // Gilrs reports an unmapped zero UUID when no physical controller
+            // is connected. The input owner already ignores that device, so
+            // do not record it as a game failure.
+            .with_filter(filter_fn(|metadata| metadata.target() != "gilrs::gamepad"))
     });
     match (session, timeline) {
         (None, None) => None,

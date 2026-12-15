@@ -1,6 +1,7 @@
 //! Retained source constraint rows attached to the SAME canonical body world.
 //!712da0/713850 create; c91140 enables; c91030 removes. No body simulator here.
 use super::*;
+use crate::gameplay::constraint_solver::LinearLockRow;
 use crate::{
     entities::machinery::ConstraintSettings,
     gameplay::constraint_solver::{
@@ -57,6 +58,60 @@ enum Kernel {
         body_frames: [joint_atoms::Transform; 2],
     },
     Atom(AtomJoint),
+    Distance(DistanceJoint),
+}
+struct DistanceJoint {
+    a: usize,
+    b: usize,
+    target: f32,
+    row: Option<LinearLockRow>,
+}
+impl DistanceJoint {
+    fn new(a: BodyInput<'_>, b: BodyInput<'_>) -> Self {
+        let delta: [f32; 3] =
+            std::array::from_fn(|index| b.pose.center[index] - a.pose.center[index]);
+        let target = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        Self {
+            a: 0,
+            b: 0,
+            target,
+            row: None,
+        }
+    }
+    fn build(&mut self, a: BodyInput<'_>, b: BodyInput<'_>, step: &SolverParameters) {
+        let pa = [a.pose.center[0], a.pose.center[1], a.pose.center[2]];
+        let pb = [b.pose.center[0], b.pose.center[1], b.pose.center[2]];
+        let delta = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+        let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        let axis = if length > f32::EPSILON {
+            delta.map(|value| value / length)
+        } else {
+            [1., 0., 0.]
+        };
+        let mut row = crate::gameplay::constraint_solver::linear_lock_row(
+            a.constraint_body(),
+            b.constraint_body(),
+            pa,
+            pb,
+            axis,
+            step.inverse_substep_seconds,
+            step.damping,
+        );
+        row.correction = (length - self.target) * step.inverse_substep_seconds;
+        self.row = Some(row);
+    }
+    fn skip(&mut self) {
+        self.row = None;
+    }
+    fn solve(&mut self, velocities: &mut [SolverVelocities]) {
+        if let Some(row) = self.row {
+            let mut a = velocities[self.a];
+            let mut b = velocities[self.b];
+            row.solve(&mut a, &mut b);
+            velocities[self.a] = a;
+            velocities[self.b] = b;
+        }
+    }
 }
 struct Entry {
     bodies: [u32; 2],
@@ -188,6 +243,7 @@ impl WorldStorage {
         match &self.joint_owner.entry(id)?.kernel {
             Kernel::Hinge { joint, .. } => Ok(joint.motor_parameters()),
             Kernel::Atom(_) => Ok(None),
+            Kernel::Distance(_) => Ok(None),
         }
     }
 
@@ -231,14 +287,19 @@ impl WorldStorage {
                 "equal source constraint endpoints must skip construction before add_joint".into(),
             );
         }
-        if settings.linear_constraint != "LINEAR_CONSTRAINT_FIXED"
-            || !matches!(
-                settings.angular_constraint.as_str(),
-                "ANGULAR_CONSTRAINT_HINGE"
-                    | "ANGULAR_CONSTRAINT_LIMITED_HINGE"
-                    | "ANGULAR_CONSTRAINT_CONE"
-            )
-        {
+        let supported = if settings.linear_constraint == "LINEAR_CONSTRAINT_DISTANCE" {
+            settings.angular_constraint == "ANGULAR_CONSTRAINT_NONE"
+        } else {
+            settings.linear_constraint == "LINEAR_CONSTRAINT_FIXED"
+                && matches!(
+                    settings.angular_constraint.as_str(),
+                    "ANGULAR_CONSTRAINT_FIXED"
+                        | "ANGULAR_CONSTRAINT_HINGE"
+                        | "ANGULAR_CONSTRAINT_LIMITED_HINGE"
+                        | "ANGULAR_CONSTRAINT_CONE"
+                )
+        };
+        if !supported {
             return Err(format!(
                 "constraint {}/{} has no admitted numerical atom stack",
                 settings.linear_constraint, settings.angular_constraint
@@ -273,7 +334,9 @@ impl WorldStorage {
             inverse_mass: &mb.inverse_mass,
             body_transform: &b.transform,
         };
-        let kernel = if settings.angular_constraint == "ANGULAR_CONSTRAINT_CONE" {
+        let kernel = if settings.linear_constraint == "LINEAR_CONSTRAINT_DISTANCE" {
+            Kernel::Distance(DistanceJoint::new(a_input, b_input))
+        } else if settings.angular_constraint == "ANGULAR_CONSTRAINT_CONE" {
             Kernel::Atom(AtomJoint::new(
                 0,
                 0,
@@ -775,6 +838,7 @@ impl WorldStorage {
                 None,
                 None,
             ),
+            Kernel::Distance(_) => ([a.transform, b.transform], "distance", None, None),
         };
         let linked = |body: u32| -> Result<bool, String> {
             let mut current = self
@@ -875,8 +939,10 @@ impl WorldStorage {
             entry.prepared = false;
             entry.hinge_rows = None;
             if !entry.enabled {
-                if let Kernel::Atom(joint) = &mut entry.kernel {
-                    joint.skip();
+                match &mut entry.kernel {
+                    Kernel::Atom(joint) => joint.skip(),
+                    Kernel::Distance(joint) => joint.skip(),
+                    Kernel::Hinge { .. } => {}
                 }
                 continue;
             }
@@ -951,8 +1017,10 @@ impl WorldStorage {
                 }
             }
             if !active || indices[0] == indices[1] {
-                if let Kernel::Atom(joint) = &mut entry.kernel {
-                    joint.skip();
+                match &mut entry.kernel {
+                    Kernel::Atom(joint) => joint.skip(),
+                    Kernel::Distance(joint) => joint.skip(),
+                    Kernel::Hinge { .. } => {}
                 }
                 continue;
             }
@@ -973,6 +1041,11 @@ impl WorldStorage {
                     joint.a = indices[0];
                     joint.b = indices[1];
                     joint.build(a_input, b_input, &atom_step);
+                }
+                Kernel::Distance(joint) => {
+                    joint.a = indices[0];
+                    joint.b = indices[1];
+                    joint.build(a_input, b_input, step);
                 }
                 Kernel::Hinge {
                     joint,
@@ -1024,6 +1097,7 @@ impl WorldStorage {
         {
             match &mut entry.kernel {
                 Kernel::Atom(joint) => joint.solve(velocities, step),
+                Kernel::Distance(joint) => joint.solve(velocities),
                 Kernel::Hinge { joint, .. } => {
                     if let Some(rows) = &mut entry.hinge_rows {
                         solve_hinge(joint, rows, velocities, step, phase.velocity_fraction);
@@ -1046,6 +1120,7 @@ impl WorldStorage {
         {
             match &mut entry.kernel {
                 Kernel::Atom(joint) => joint.export(velocities, step),
+                Kernel::Distance(_) => {}
                 Kernel::Hinge { joint, .. } => {
                     if let Some(rows) = &entry.hinge_rows {
                         joint.export(rows, velocities, step);

@@ -389,6 +389,7 @@ fn show_bootstrap(
 ) {
     commands.spawn((
         Camera3d::default(),
+        bevy::camera::ShadowLodOrigin,
         bevy::core_pipeline::tonemapping::Tonemapping::None,
         Msaa::Off,
         bevy::camera::visibility::RenderLayers::none(),

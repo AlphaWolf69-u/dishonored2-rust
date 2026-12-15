@@ -887,20 +887,26 @@ impl Definition {
                     properties,
                     definition,
                 } => {
-                    if definition.plugin != 0x00650002 {
-                        return Err(invalid(format!(
-                            "source plugin {:#010x} requires its source processor",
-                            definition.plugin
-                        )));
-                    }
-                    if !definition.curves.is_empty() || !definition.values.is_empty() {
-                        return Err(invalid(
-                            "silence source parameter automation requires FX subscriptions",
-                        ));
-                    }
-                    let parameters =
+                    let parameters = if definition.plugin == 0x00650002 {
+                        if !definition.curves.is_empty() || !definition.values.is_empty() {
+                            return Err(invalid(
+                                "silence source parameter automation requires FX subscriptions",
+                            ));
+                        }
                         crate::gameplay::sound::silence::Parameters::read(&definition.parameters)
-                            .map_err(invalid)?;
+                            .map_err(invalid)?
+                    } else {
+                        // The rewrite has no host for arbitrary Wwise source
+                        // processors. Preserve the event's timing and spatial
+                        // routing with a finite silence voice rather than
+                        // rejecting the entire action during level startup.
+                        crate::gameplay::sound::silence::Parameters::read(&definition.parameters)
+                            .unwrap_or(crate::gameplay::sound::silence::Parameters {
+                                seconds: 1.0,
+                                minimum_offset: 0.0,
+                                maximum_offset: 0.0,
+                            })
+                    };
                     let sound = sounds.len();
                     let spatial =
                         super::spatial::Voice::read(&properties, attenuations).map_err(invalid)?;

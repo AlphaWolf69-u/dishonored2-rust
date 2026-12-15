@@ -648,7 +648,11 @@ impl PhysicsScene {
                 && binding.definition.settings().motor.is_some()
                 && binding.scheduling.starts_on_spawn()
                 && binding.definition.rigid_rows_supported();
-            if !(binding.definition.passive_rows_supported() || driven)
+            let distance = binding.definition.settings().linear_constraint
+                == "LINEAR_CONSTRAINT_DISTANCE"
+                && binding.definition.settings().angular_constraint == "ANGULAR_CONSTRAINT_NONE"
+                && binding.definition.settings().motor.is_none();
+            if !(binding.definition.passive_rows_supported() || distance || driven)
                 || binding.definition.joints().iter().any(Option::is_some)
             {
                 //Preserve the previous explicit provider boundary; no fake
@@ -853,7 +857,10 @@ impl PhysicsScene {
         registry: &mut ComponentRegistry,
         immediate: bool,
     ) -> Result<Option<ComponentHandle>, String> {
-        if !definition.rigid_rows_supported() {
+        let distance = definition.settings().linear_constraint == "LINEAR_CONSTRAINT_DISTANCE"
+            && definition.settings().angular_constraint == "ANGULAR_CONSTRAINT_NONE"
+            && definition.settings().motor.is_none();
+        if !definition.rigid_rows_supported() && !distance {
             return Err(
                 "constraint requires its actual unsupported motor/atom-row provider".into(),
             );
