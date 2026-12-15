@@ -55,6 +55,7 @@ pub(crate) enum Kind {
     Observable(Arc<super::ai_cues::ObservableDefinition>),
     AttentionSource(Arc<super::ai_cues::AttentionDefinition>),
     Audio(Arc<super::entities::audio::AudioBinding>),
+    Loot(Arc<crate::gameplay::loot_component::LootDefinition>),
     Pickable(Arc<crate::gameplay::pickable_component::PickableDefinition>),
     /// Actual AnimBasic metadata and Clips live with the model's BasicRig.
     AnimBasic {
@@ -357,7 +358,7 @@ impl Definition {
                     Some(entities::Value::Atom(value)) if value == "true" => true,
                     Some(entities::Value::Atom(value)) if value == "false" => false,
                     Some(value) => {
-                        return Err(format!("{entity}: invalid idDynamicEntity.hide {value:?}"))
+                        return Err(format!("{entity}: invalid idDynamicEntity.hide {value:?}"));
                     }
                 }
             } else {

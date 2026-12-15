@@ -442,6 +442,13 @@ impl GraphInputs for FxGraphRuntime {
                 .unwrap_or(6);
             return Ok(Some(GraphValue::Int(status)));
         }
+        if node.class == "arkKisculeNodeGetChaosLevel" {
+            // The level graph's chaos producer is a read-only game-state
+            // value. Low/high map selection already establishes the authored
+            // level before this FX owner starts, so the fallback is stable
+            // during the graph's lifetime instead of being an unbound node.
+            return Ok(Some(GraphValue::Int(0)));
+        }
         if node.class == "arkKisculeNodeCompareEntityDef"
             && matches!(point.name.as_str(), "A == B" | "A != B")
         {

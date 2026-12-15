@@ -1132,6 +1132,22 @@ impl PhysicsScene {
                         },
                         |_, _, _| Ok(()),
                     )?,
+                    Kind::Loot(value) => ComponentFactory {
+                        declaration: &declaration,
+                        pool: &mut self.loots,
+                        registry: &mut registry,
+                        grow_one_at_a_time: false,
+                    }
+                    .create(
+                        &mut self.entity_registry.entities[index].components,
+                        immediate,
+                        |_, _, _| {
+                            Ok(crate::gameplay::loot_component::LootComponent::new(
+                                value.clone(),
+                            ))
+                        },
+                        |_, _, _| Ok(()),
+                    )?,
                     Kind::Audio(value) => ComponentFactory {
                         declaration: &declaration,
                         pool: &mut self.audios,

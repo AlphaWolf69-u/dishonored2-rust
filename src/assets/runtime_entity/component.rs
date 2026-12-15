@@ -267,6 +267,16 @@ pub(super) fn from_resolved(
                 });
                 ("arkCpntAudio", Kind::Audio(value))
             }
+            "cpntloot" => (
+                "arkCpntLoot",
+                Kind::Loot(Arc::new(crate::gameplay::loot_component::LootDefinition {
+                    scheduling: (*scheduling).clone(),
+                    tags: [
+                        Arc::from(atom(&fields, "m_basicLootTag").unwrap_or("belt")),
+                        Arc::from(atom(&fields, "m_specialLootTag").unwrap_or("belt02")),
+                    ],
+                })),
+            ),
             "cpntpickable_bonecharm" | "cpntpickablebonecharm" => (
                 "arkCpntPickable_BoneCharm",
                 Kind::Pickable(entities::carrying::charm_definition(catalog, &fields)?),

@@ -268,6 +268,9 @@ pub trait GraphInputs {
             "arkKisculeNodeNamedVariableBool" => Ok(self
                 .named_value(atom(&n.params, "m_variableName").unwrap_or(""))?
                 .unwrap_or(0.)),
+            "arkKisculeNodeNamedVariableTime" => Ok(self
+                .named_value(atom(&n.params, "m_variableName").unwrap_or(""))?
+                .unwrap_or(0.)),
             "arkKisculeNodeBool" => Ok(f32::from(atom(&n.params, "m_value") == Some("true"))),
             _ => Err(format!("unsupported variable node {}", n.class)),
         }
