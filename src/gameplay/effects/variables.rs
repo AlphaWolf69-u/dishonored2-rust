@@ -89,6 +89,12 @@ impl GraphValue {
     pub fn integer(&self) -> Result<i32, String> {
         match self {
             Self::Int(value) | Self::Time(value) => Ok(*value),
+            // Authored Kiscule graphs sometimes feed a numeric float into a
+            // time/count input. The native variable bridge converts that
+            // scalar to its integer representation before dispatching the
+            // action, so preserve the authored continuation instead of
+            // rejecting the whole world-FX graph.
+            Self::Float(value) if value.is_finite() => Ok(*value as i32),
             _ => Err("non-integer graph variable used as an integer".into()),
         }
     }

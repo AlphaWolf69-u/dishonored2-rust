@@ -1554,6 +1554,18 @@ impl FxGraphRuntime {
                 self.emit(id, output)?;
                 false
             }
+            // Value producers participate in the same event queue when an
+            // authored graph connects their output to a timed action. Their
+            // value is resolved by the typed GraphInputs readers, while the
+            // event side simply continues through Out.
+            "arkKisculeNodeFloat"
+            | "arkKisculeNodeInt"
+            | "arkKisculeNodeTime"
+            | "arkKisculeNodeRandomFloat"
+            | "arkKisculeNodeRandomTime" => {
+                self.emit(id, "Out")?;
+                false
+            }
             "arkKisculeNodeActionMidnightControl" | "arkKisculeNodeSendCustomEvent" => {
                 // These are event producers for the shared scene-motion/event
                 // queue. World FX owns the same graph queue, so forwarding the
