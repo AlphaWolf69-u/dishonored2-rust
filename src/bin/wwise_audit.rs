@@ -6,8 +6,59 @@ use hashbrown::HashMap;
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = env::args_os().skip(1);
     let first = arguments.next().ok_or(
-        "Usage: wwise-audit [--summary | --object ID | --resolve-events] <Wwise package.pck>",
+        "Usage: wwise-audit [--summary | --object ID | --resolve-events | --source-plugins] <Wwise package.pck>",
     )?;
+    if first.to_string_lossy() == "--source-plugins" {
+        use dishonored2_rust::assets::installation;
+        let path = arguments
+            .next()
+            .map(PathBuf::from)
+            .unwrap_or(installation::game_base()?.join("pck"));
+        let mut paths = if path.is_dir() {
+            std::fs::read_dir(path)?
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .filter(|path| {
+                    path.extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("pck"))
+                })
+                .collect::<Vec<_>>()
+        } else {
+            vec![path]
+        };
+        paths.sort();
+        let mut library = dishonored2_rust::assets::wwise::PlaybackBanks::default();
+        for path in paths {
+            let package = Package::open(&path)?;
+            let mut file = File::open(&path)?;
+            for entry in &package.banks {
+                library.insert(package.read_entry(&mut file, *entry)?.into())?;
+            }
+        }
+        let definitions = library.source_plugin_definitions()?;
+        println!("source_plugin_definitions={}", definitions.len());
+        for entry in definitions {
+            let parameters = entry
+                .definition
+                .parameters
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            println!(
+                "node={:#010x} source={:#010x} resource={:#010x} plugin={:#010x} events={:x?} parameters={} curves={} values={:?}",
+                entry.node,
+                entry.source_plugin,
+                entry.resource,
+                entry.definition.plugin,
+                library.events_targeting_actor(entry.node)?,
+                parameters,
+                entry.definition.curves.len(),
+                entry.definition.values
+            );
+        }
+        return Ok(());
+    }
     if first.to_string_lossy() == "--music-resources" {
         // Production bank-owner diagnostics. Each bank retires after its
         // metadata has been inspected; this is not an all-banks resident load.
@@ -1368,10 +1419,13 @@ fn print_playback(
             }
         }
         PlaybackNode::Generator {
-            node, definition, ..
+            node,
+            definition,
+            properties,
         } => {
             println!("{indent}Generator {node:#010x}: FX {:#010x}, plugin {:#010x}, {} parameter bytes, {} curves",
                 definition.id, definition.plugin, definition.parameters.len(), definition.curves.len());
+            println!("{indent}  properties: bus={:#010x}, nodes={:?}", properties.bus, properties.nodes);
             if definition.plugin == 0x00650002 {
                 let parameters = dishonored2_rust::gameplay::sound::silence::Parameters::read(
                     &definition.parameters,
@@ -1379,6 +1433,10 @@ fn print_playback(
                 println!(
                     "{indent}  authored silence: {} s + random [{}, {}] s",
                     parameters.seconds, parameters.minimum_offset, parameters.maximum_offset
+                );
+            } else if definition.plugin == 0x00010452 {
+                println!(
+                    "{indent}  processor: BSP_PCM_2D live PCM input (persistent, zero-filled until host frames arrive)"
                 );
             }
         }

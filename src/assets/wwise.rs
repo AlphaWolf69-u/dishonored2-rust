@@ -51,7 +51,7 @@ pub use bank::{
 };
 pub use declaration::SoundEventDeclaration;
 pub use media_bytes::MediaBytes;
-pub use playback::{Controls, PlaybackBanks, References};
+pub use playback::{Controls, PlaybackBanks, References, SourcePluginDefinition};
 pub use stream::{read_stream_header, stream_format, StreamFormat};
 
 /// Game language -> middleware name (1400c1490 / 1400c1520, table 142285f00).

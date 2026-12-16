@@ -105,6 +105,18 @@ pub struct References {
     pub unresolved_play_targets: Vec<(u32, u32)>,
 }
 
+/// A source-generator node and the custom source definition it references.
+/// This is exposed for offline audio inventory and processor validation. The
+/// parameter bytes stay opaque here because their format belongs to the
+/// registered source processor.
+#[derive(Clone, Debug)]
+pub struct SourcePluginDefinition {
+    pub node: u32,
+    pub source_plugin: u32,
+    pub resource: u32,
+    pub definition: super::EffectDefinition,
+}
+
 #[derive(Default)]
 pub struct PlaybackBanks<'a> {
     banks: Vec<LoadedBank<'a>>,
@@ -437,6 +449,60 @@ impl<'a> PlaybackBanks<'a> {
         }
         ids.sort_unstable();
         Ok(ids)
+    }
+
+    /// Return every source-generator node whose custom definition is present.
+    /// The result is deterministic and contains the raw processor payload so
+    /// an offline audit can enumerate every authored source variant without
+    /// starting playback.
+    pub fn source_plugin_definitions(&self) -> io::Result<Vec<SourcePluginDefinition>> {
+        let mut definitions = Vec::new();
+        for (&node, &object) in &self.actors {
+            if object.kind != 2 {
+                continue;
+            }
+            let bytes = self.bytes(object);
+            let source_plugin = read_u32_slice(bytes, 4)?;
+            if source_plugin & 0xf != 2 && source_plugin & 0xf != 5 {
+                continue;
+            }
+            let resource = read_u32_slice(bytes, 9)?;
+            let Some(&effect) = self.custom_effects.get(&resource) else {
+                continue;
+            };
+            definitions.push(SourcePluginDefinition {
+                node,
+                source_plugin,
+                resource,
+                definition: bank::effect_definition(self.bytes(effect), false)?,
+            });
+        }
+        definitions.sort_unstable_by_key(|entry| (entry.definition.plugin, entry.node));
+        Ok(definitions)
+    }
+
+    /// Return events whose Play action directly targets a given actor. This is
+    /// used by offline source-plugin audits to tie opaque processor payloads
+    /// back to authored event IDs.
+    pub fn events_targeting_actor(&self, actor: u32) -> io::Result<Vec<u32>> {
+        let mut events = Vec::new();
+        for (&event_id, &event) in &self.events {
+            let bytes = self.bytes(event);
+            let count = read_u32_slice(bytes, 4)? as usize;
+            for index in 0..count {
+                let action_id = read_u32_slice(bytes, 8 + index * 4)?;
+                let Some(&action) = self.actions.get(&action_id) else {
+                    continue;
+                };
+                let action = self.bytes(action);
+                if action.get(5) == Some(&4) && read_u32_slice(action, 6)? == actor {
+                    events.push(event_id);
+                    break;
+                }
+            }
+        }
+        events.sort_unstable();
+        Ok(events)
     }
     /// For each Play action of an event: its target's node chain (target
     /// first) with each node's 1410de430 playback-limit settings.

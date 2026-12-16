@@ -14,6 +14,7 @@ pub(super) mod contacts;
 mod fade;
 mod graph;
 mod pcm;
+mod pcm_input;
 mod reservations;
 pub(super) use reservations::{events_ready, release_events, reserve_events};
 pub(super) fn contact_callbacks_complete(

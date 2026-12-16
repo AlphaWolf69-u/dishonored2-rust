@@ -16,6 +16,7 @@ use bevy::{
 use hashbrown::HashMap;
 
 use super::pcm::PcmAudio;
+use super::pcm_input;
 use crate::{
     assets::wwise::{
         ContainerPlayback, MediaProperties, PlaybackNode, SelectionMode, TransitionMode,
@@ -48,6 +49,7 @@ enum Samples {
     Adpcm(Arc<crate::assets::wwise::EncodedAdpcm>),
     File(Arc<crate::assets::wwise::file_source::FileMedia>),
     Silence(crate::gameplay::sound::silence::Parameters),
+    PcmInput(Arc<pcm_input::Source>),
     Streamed(Arc<StreamedSource>),
 }
 
@@ -597,7 +599,10 @@ pub(super) fn resident_media_stats(
                 "decoded PCM",
                 media.samples.len() * std::mem::size_of::<f32>(),
             ),
-            Samples::Silence(_) | Samples::Streamed(_) | Samples::File(_) => continue,
+            Samples::Silence(_)
+            | Samples::PcmInput(_)
+            | Samples::Streamed(_)
+            | Samples::File(_) => continue,
         };
         let entry = result.entry(representation).or_insert((0, 0, 0));
         entry.0 += 1;
@@ -641,6 +646,7 @@ impl Sound {
         channel: usize,
         looping: Option<crate::gameplay::sound::looping::SourceLoop>,
         silence: Option<&crate::gameplay::sound::silence::Voice>,
+        input: Option<&pcm_input::Voice>,
         stream: Option<&mut Stream>,
     ) -> Option<f32> {
         match &self.samples {
@@ -661,6 +667,7 @@ impl Sound {
                 })
             }
             Samples::Silence(_) => resampler.sample_with(|frame| silence?.sample(frame as u64)),
+            Samples::PcmInput(_) => resampler.sample_with(|frame| input?.sample(frame, channel)),
         }
     }
 }
@@ -887,25 +894,39 @@ impl Definition {
                     properties,
                     definition,
                 } => {
-                    let parameters = if definition.plugin == 0x00650002 {
+                    let (samples, channels) = if definition.plugin == 0x00650002 {
                         if !definition.curves.is_empty() || !definition.values.is_empty() {
                             return Err(invalid(
                                 "silence source parameter automation requires FX subscriptions",
                             ));
                         }
-                        crate::gameplay::sound::silence::Parameters::read(&definition.parameters)
-                            .map_err(invalid)?
+                        (
+                            Samples::Silence(
+                                crate::gameplay::sound::silence::Parameters::read(
+                                    &definition.parameters,
+                                )
+                                .map_err(invalid)?,
+                            ),
+                            ChannelCount::new(1).unwrap(),
+                        )
+                    } else if definition.plugin == 0x00010452 {
+                        if !definition.curves.is_empty() || !definition.values.is_empty() {
+                            return Err(invalid(
+                                "BSP_PCM_2D source automation requires host input routing",
+                            ));
+                        }
+                        (
+                            Samples::PcmInput(Arc::new(
+                                pcm_input::Source::bsp_pcm_2d(&definition.parameters)
+                                    .map_err(invalid)?,
+                            )),
+                            ChannelCount::new(1).unwrap(),
+                        )
                     } else {
-                        // The rewrite has no host for arbitrary Wwise source
-                        // processors. Preserve the event's timing and spatial
-                        // routing with a finite silence voice rather than
-                        // rejecting the entire action during level startup.
-                        crate::gameplay::sound::silence::Parameters::read(&definition.parameters)
-                            .unwrap_or(crate::gameplay::sound::silence::Parameters {
-                                seconds: 1.0,
-                                minimum_offset: 0.0,
-                                maximum_offset: 0.0,
-                            })
+                        return Err(invalid(format!(
+                            "unsupported Wwise source plugin {:#010x}",
+                            definition.plugin
+                        )));
                     };
                     let sound = sounds.len();
                     let spatial =
@@ -914,8 +935,8 @@ impl Definition {
                         .map_err(invalid)?;
                     let threshold = properties.below_threshold();
                     sounds.push(Sound {
-                        samples: Samples::Silence(parameters),
-                        channels: ChannelCount::new(1).unwrap(),
+                        samples,
+                        channels,
                         sample_rate: SampleRate::new(48000).unwrap(),
                         properties: Arc::new(properties),
                         spatial,
@@ -1583,6 +1604,7 @@ enum State {
         random: RandomProperties,
         looping: Option<crate::gameplay::sound::looping::SourceLoop>,
         silence: Option<crate::gameplay::sound::silence::Voice>,
+        input: Option<pcm_input::Voice>,
         stream: Option<Stream>,
         resampler: Option<Resampler>,
         gain: GainRamp,
@@ -1661,16 +1683,22 @@ impl Runtime {
                         ))
                     }
                     Samples::Pcm(_)
+                    | Samples::PcmInput(_)
                     | Samples::Vorbis(_)
                     | Samples::Adpcm(_)
                     | Samples::File(_)
                     | Samples::Streamed(_) => None,
+                };
+                let input = match &sound.samples {
+                    Samples::PcmInput(source) => Some(source.voice()),
+                    _ => None,
                 };
                 let stream = Stream::new(&sound.samples, now);
                 State::Sound {
                     frame: 0,
                     random,
                     silence,
+                    input,
                     stream,
                     looping: sound.looping.map(|looping| looping.with_count(count)),
                     resampler: None,
@@ -2038,6 +2066,7 @@ impl Runtime {
                     random,
                     looping,
                     silence,
+                    input,
                     stream,
                     resampler,
                     gain: ramp,
@@ -2305,6 +2334,7 @@ impl Runtime {
                         channel,
                         *looping,
                         silence.as_ref(),
+                        input.as_ref(),
                         stream.as_mut(),
                     ) else {
                         return stream.as_ref().is_some_and(Stream::waiting);
@@ -2390,7 +2420,14 @@ impl Runtime {
                     resampler.advance();
                     *frame += 1;
                     return sound
-                        .sample(resampler, 0, *looping, silence.as_ref(), stream.as_mut())
+                        .sample(
+                            resampler,
+                            0,
+                            *looping,
+                            silence.as_ref(),
+                            input.as_ref(),
+                            stream.as_mut(),
+                        )
                         .is_some()
                         || stream.as_ref().is_some_and(Stream::waiting);
                 }
@@ -2421,7 +2458,14 @@ impl Runtime {
                 resampler.advance();
                 *frame += 1;
                 sound
-                    .sample(resampler, 0, *looping, silence.as_ref(), stream.as_mut())
+                    .sample(
+                        resampler,
+                        0,
+                        *looping,
+                        silence.as_ref(),
+                        input.as_ref(),
+                        stream.as_mut(),
+                    )
                     .is_some()
                     || stream.as_ref().is_some_and(Stream::waiting)
             }
