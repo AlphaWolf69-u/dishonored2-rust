@@ -99,7 +99,6 @@ pub(super) fn update(world: &mut World) -> Result<(), String> {
                     &delivery.event,
                     delivery.equipment,
                 )?;
-                owner.consumer = 2;
             }
             owner.cursor += 1;
             owner.consumer = 0;
