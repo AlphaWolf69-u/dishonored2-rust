@@ -837,7 +837,7 @@ pub(super) fn prepare_local_shadow_owner(
     images: &mut dyn crate::rendering::bevy_backend::asset_preparation::AssetWrite<Image>,
     programs: &mut ProgramCacheSource,
 ) -> Result<LocalShadowOwner, String> {
-    let (_, settings) = game_settings::read_local_shadow_settings()?;
+    let (_, mut settings) = game_settings::read_local_shadow_settings()?;
     let quality = scene
         .shadow_quality
         .as_ref()
@@ -871,6 +871,46 @@ pub(super) fn prepare_local_shadow_owner(
             bevy::render::render_resource::TextureFormat::Depth24PlusStencil8
         }
     };
+    // The original D3D11 renderer allocates these arrays from its managed
+    // shadow heap.  wgpu's D3D12 backend accounts the whole depth array
+    // against the device budget.  Refuse an allocation whose worst-case
+    // storage cannot fit before creating either image, so the optional local
+    // shadow feature is omitted cleanly instead of poisoning both views and
+    // entering the renderer's error loop.
+    let bytes_per_texel = match format {
+        bevy::render::render_resource::TextureFormat::Depth16Unorm => 2u64,
+        bevy::render::render_resource::TextureFormat::Depth24PlusStencil8 => 4u64,
+        _ => return Err("local shadow depth format is not supported".into()),
+    };
+    let bytes = |extent: [u32; 3]| {
+        u64::from(extent[0])
+            .saturating_mul(u64::from(extent[1]))
+            .saturating_mul(u64::from(extent[2]))
+            .saturating_mul(bytes_per_texel)
+    };
+    let requested_bytes = bytes(settings.atlas).saturating_add(bytes(settings.cache));
+    // Keep a conservative headroom for the level's ordinary color/depth
+    // targets. The adapter budget is not exposed in this main-world owner.
+    // Preserve the feature by reducing the host cache dimensions before
+    // allocation. The original D3D11 cache is an implementation detail, while
+    // the visible atlas remains at its authored size whenever it fits.
+    let hard_limit = 256u64 * 1024 * 1024;
+    if requested_bytes > hard_limit {
+        settings.cache[0] = settings.cache[0].min(1024);
+        settings.cache[1] = settings.cache[1].min(1024);
+        let reduced = bytes(settings.atlas).saturating_add(bytes(settings.cache));
+        if reduced > hard_limit {
+            settings.atlas[0] = settings.atlas[0].min(1536);
+            settings.atlas[1] = settings.atlas[1].min(1536);
+        }
+        let effective = bytes(settings.atlas).saturating_add(bytes(settings.cache));
+        if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+            eprintln!(
+                "HOST local shadow target reduced for D3D12 budget: authored_bytes={requested_bytes} effective_bytes={effective} atlas={:?} cache={:?}",
+                settings.atlas, settings.cache
+            );
+        }
+    }
     let roots = vec![
         [
             0,
