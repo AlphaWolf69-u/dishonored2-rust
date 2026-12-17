@@ -738,9 +738,24 @@ impl PrePhysicsWorld for RigidPostHost<'_> {
             // Live entity parenting is broader than the physics binding tree.
             // A visual/script child, or a child whose bound actor was retired
             // during the same level transition, has no actor to traverse.
-            // Treat it as a non-physics child. Repeating an error here every
-            // frame would halt publication for the whole rigid world while
-            // providing no actor that could be updated.
+            // Treat only the former as a non-physics child. A declared rigid,
+            // throwable or keyframed trigger without its actor is still an
+            // admission defect and must remain visible.
+            let physics_declared = value
+                .components
+                .entries
+                .values()
+                .into_iter()
+                .filter_map(|packed| ComponentHandle::from_packed(*packed).ok())
+                .any(|candidate| {
+                    candidate.class_id == self.rigid[0].0
+                        || candidate.class_id == self.rigid[1].0
+                        || candidate.class_id == self.projectiles.0
+                        || candidate.class_id == self.triggers.0
+                });
+            if physics_declared {
+                return Err("bound descendant reference actor not admitted".into());
+            }
             return Ok(None);
         };
         let actor = actors
