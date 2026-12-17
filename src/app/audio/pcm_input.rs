@@ -179,4 +179,11 @@ mod tests {
         source.push_interleaved(&[-0.25]).unwrap();
         assert_eq!(voice.sample(1, 0), Some(-0.25));
     }
+
+    #[test]
+    fn producer_routes_frames_to_the_authored_stream() {
+        let source = Source::bsp_pcm_2d(&[104, 0, 0, 0, 1]).unwrap();
+        super::push(104, &[0.5]).unwrap();
+        assert_eq!(source.voice().sample(0, 0), Some(0.5));
+    }
 }
