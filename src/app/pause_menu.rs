@@ -1464,9 +1464,17 @@ pub fn update_pause_menu(
         }
         menu.hud_started = true;
     }
-    let heart_prompt = hearts
+    // The Heart sensor is ambient context. A concrete focused object owns the
+    // one HUD interaction slot until that focus is gone. Publishing both
+    // independently lets the asynchronous movie combine a stale Heart title
+    // with the new object's action, which is how edible pickups were shown as
+    // rune/amulet prompts.
+    let heart_prompt = focused
         .as_ref()
-        .is_some_and(|owner| owner.nearby_message());
+        .is_none_or(|focus| focus.current.is_none())
+        && hearts
+            .as_ref()
+            .is_some_and(|owner| owner.nearby_message());
     let focus_changed = focused.as_ref().is_some_and(|focus| focus.is_changed())
         || (focused.is_none() && menu.hud_interaction.is_some())
         || heart_prompt != menu.hud_heart_prompt;
