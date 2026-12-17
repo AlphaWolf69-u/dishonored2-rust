@@ -21,12 +21,15 @@ pub trait PrePhysicsWorld: ActorMotionBody {
     fn enqueue_pre(&mut self, actors: &mut PhysicsActorLinks, actor: usize) -> Result<(), String>;
     fn child_count(&self, entity: usize) -> Result<usize, String>;
     fn child_entity(&self, entity: usize, index: usize) -> Result<usize, String>;
-    /// 8783d0 includes lazy actor creation; a missing cached actor is not a skip.
+    /// Return the bound actor for a child that participates in physics. Entity
+    /// parenting also contains render/script children with no physics actor,
+    /// and those must stay out of the rigid traversal rather than poisoning
+    /// the frame with a repeated error.
     fn actor_for_entity(
         &mut self,
         actors: &mut PhysicsActorLinks,
         entity: usize,
-    ) -> Result<usize, String>;
+    ) -> Result<Option<usize>, String>;
 }
 
 impl PhysicsActorLinks {
@@ -119,8 +122,9 @@ impl PhysicsActorLinks {
             for index in 0..count {
                 // The source caches the count but reloads the live child pointer.
                 let child = world.child_entity(entity, index)?;
-                let child = world.actor_for_entity(self, child)?;
-                self.pre_update_inner(child, world, path)?;
+                if let Some(child) = world.actor_for_entity(self, child)? {
+                    self.pre_update_inner(child, world, path)?;
+                }
             }
             Ok(())
         })();

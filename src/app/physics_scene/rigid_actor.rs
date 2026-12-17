@@ -732,12 +732,17 @@ impl PrePhysicsWorld for RigidPostHost<'_> {
         &mut self,
         actors: &mut PhysicsActorLinks,
         entity: usize,
-    ) -> Result<usize, String> {
-        let handle = self
-            .entity(entity)?
-            .components
-            .reference_actor
-            .ok_or("bound descendant reference actor not admitted")?;
+    ) -> Result<Option<usize>, String> {
+        let value = self.entity(entity)?;
+        let Some(handle) = value.components.reference_actor else {
+            // Live entity parenting is broader than the physics binding tree.
+            // A visual/script child, or a child whose bound actor was retired
+            // during the same level transition, has no actor to traverse.
+            // Treat it as a non-physics child. Repeating an error here every
+            // frame would halt publication for the whole rigid world while
+            // providing no actor that could be updated.
+            return Ok(None);
+        };
         let actor = actors
             .actors
             .get(handle.slot)
@@ -745,7 +750,7 @@ impl PrePhysicsWorld for RigidPostHost<'_> {
         if actor.owner.entity != Some(entity) {
             return Err("bound descendant actor owner differs".into());
         }
-        Ok(handle.slot as usize)
+        Ok(Some(handle.slot as usize))
     }
 }
 impl PostPhysicsWorld for RigidPostHost<'_> {

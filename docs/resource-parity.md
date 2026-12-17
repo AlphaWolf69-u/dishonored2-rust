@@ -9,6 +9,7 @@
 - **Diffuse image residency lifetime (2026-12-02)** — `ported:` common/shared images and explicit inline views remain available at scene admission.
 - **Ocean CPU result residency (2026-11-21)** — `host:` `140304c40` maps the selected completed GPU staging slot and writes the initialized prefix once into the shared CPU result ring.
 - **Throwable launch and contact lifecycle (2026-11-21)** — `host:` placed Throwable components now enter the normal rigid Initialize/Start path, acquire their authored body and material resources, and retire through the existing Stop/Deinitialize/release callbacks.
+- **Rigid child traversal admission (2026-12-18)** — `host:` the 753c10 pre/post traversals now distinguish the managed entity tree from the physics binding tree. A live visual or script child without a reference actor is skipped as a non-physics child, while an admitted actor still follows the complete source traversal and retirement path. This prevents a stale non-physics child from aborting the entire rigid frame and repeating the same error indefinitely.
 - **Particle collision query storage (2026-11-21)** — `host:` `140fc1370` / `140fe3360` run the static collision pass and visit ordered mesh leaves.
 - **Animated collision, breakable handoff and player FX (2026-11-21)** — `host:` unconstrained keyframed PhysicsSystems use every authored RAG6 row.
 - **Pickup ambience, animated collision and damage HUD (2026-11-20)** — `host:` successful collection withdraws the actor's placed looping events from the existing Audio object.

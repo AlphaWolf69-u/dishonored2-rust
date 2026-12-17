@@ -245,8 +245,9 @@ impl PhysicsActorLinks {
             let count = world.child_count(entity)?;
             for index in 0..count {
                 let child = world.child_entity(entity, index)?;
-                let child = world.actor_for_entity(self, child)?;
-                self.post_update_inner(child, world, path)?;
+                if let Some(child) = world.actor_for_entity(self, child)? {
+                    self.post_update_inner(child, world, path)?;
+                }
             }
             Ok(())
         })();
