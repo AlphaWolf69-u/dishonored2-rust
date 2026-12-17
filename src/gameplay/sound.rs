@@ -1,5 +1,9 @@
 //! Event controls issued to an audio component (PostEvent / StopEvent).
-use std::sync::Arc;
+use bevy::ecs::resource::Resource;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
 pub mod acoustic_world;
 pub mod activity;
 pub mod admission;
@@ -61,12 +65,80 @@ pub struct PcmInputFrame {
     pub samples: Arc<[f32]>,
 }
 
+/// Runtime owner for the installed BSP PCM input endpoint. Gameplay and
+/// platform capture code enqueue blocks here. The audio plugin transfers them
+/// to the ECS message stream at the audio schedule boundary, so producers do
+/// not borrow Bevy world state or race the output worker.
+#[derive(Resource)]
+pub struct PcmInputProducer {
+    stream: u32,
+    queue: Mutex<VecDeque<Arc<[f32]>>>,
+}
+
+impl Default for PcmInputProducer {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
+impl PcmInputProducer {
+    pub fn new(stream: u32) -> Self {
+        Self {
+            stream,
+            queue: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    pub fn stream(&self) -> u32 {
+        self.stream
+    }
+
+    /// Queue one interleaved block. Empty blocks are ignored because they do
+    /// not advance the source clock and only add scheduling work.
+    pub fn submit(&self, samples: impl Into<Arc<[f32]>>) {
+        let samples = samples.into();
+        if samples.is_empty() {
+            return;
+        }
+        self.queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push_back(samples);
+    }
+
+    pub(crate) fn drain(&self) -> Vec<Arc<[f32]>> {
+        self.queue
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .drain(..)
+            .collect()
+    }
+}
+
 impl PcmInputFrame {
     pub fn from_samples(stream: u32, samples: impl Into<Arc<[f32]>>) -> Self {
         Self {
             stream,
             samples: samples.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod pcm_input_tests {
+    use super::PcmInputProducer;
+    use std::sync::Arc;
+
+    #[test]
+    fn producer_queues_and_drains_real_blocks() {
+        let producer = PcmInputProducer::new(7);
+        producer.submit(Arc::<[f32]>::from([0.25, -0.5]));
+        producer.submit(Arc::<[f32]>::from([]));
+        assert_eq!(producer.stream(), 7);
+        let blocks = producer.drain();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(&*blocks[0], [0.25, -0.5]);
+        assert!(producer.drain().is_empty());
     }
 }
 

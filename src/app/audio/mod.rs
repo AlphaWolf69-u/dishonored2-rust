@@ -696,6 +696,16 @@ fn deliver_pcm_input(mut frames: MessageReader<PcmInputFrame>) {
     }
 }
 
+fn pump_pcm_input(
+    producer: Res<crate::gameplay::sound::PcmInputProducer>,
+    mut frames: MessageWriter<PcmInputFrame>,
+) {
+    let stream = producer.stream();
+    for samples in producer.drain() {
+        frames.write(PcmInputFrame { stream, samples });
+    }
+}
+
 fn request_object_retirement(world: &mut World, emitter: Emitter) -> Result<(), String> {
     if !world.contains_resource::<RetiringSounds>()
         || !world.contains_resource::<Messages<SoundEvent>>()
@@ -1224,6 +1234,7 @@ pub(super) fn initialize_resources(app: &mut App) {
         .init_resource::<SoundCompletions>()
         .init_resource::<audiographs::Audiographs>()
         .init_resource::<SoundDecodeQueue>()
+        .init_resource::<crate::gameplay::sound::PcmInputProducer>()
         .init_resource::<reservations::EventReservations>()
         .init_resource::<AudioMix>()
         .init_resource::<bevy_backend::Engine>()
@@ -1263,7 +1274,7 @@ impl Plugin for SoundPlugin {
                 level::update,
                 music::update.run_if(super::loading_screen::is_playing),
                 audiographs::update,
-                deliver_pcm_input,
+                (pump_pcm_input, deliver_pcm_input).chain(),
                 effects::update,
                 stimulus::scheduled,
                 update_playing_volume,

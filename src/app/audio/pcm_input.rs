@@ -48,10 +48,9 @@ impl Source {
         Ok(source(stream))
     }
 
-    /// Queue interleaved host frames for a future input voice. The current
-    /// game path does not author a producer, so an empty queue is valid and
-    /// produces live zero-fill instead of source exhaustion.
-    #[allow(dead_code)]
+    /// Queue interleaved host frames for a future input voice. An empty queue
+    /// remains valid and produces live zero-fill until the producer submits a
+    /// block, matching Wwise's persistent input contract.
     pub(super) fn push_interleaved(&self, samples: &[f32]) -> Result<(), String> {
         if samples.len() % self.channels != 0 {
             return Err("PCM input frame is not aligned to its channel count".into());

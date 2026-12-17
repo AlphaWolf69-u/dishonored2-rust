@@ -27,6 +27,83 @@ pub(super) struct Movie {
     continued: bool,
     reported: bool,
 }
+
+fn display_or_fallback(value: &str, key: &str, fallback: &str) -> String {
+    let normalized = value.trim();
+    if normalized.is_empty()
+        || normalized.eq_ignore_ascii_case("lorem ipsum")
+        || normalized.eq_ignore_ascii_case(key)
+    {
+        fallback.to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+fn shuffle_tips<T>(tips: &mut [T], mut seed: u32) {
+    // 1400473b0 uses the engine LCG and Fisher-Yates. Keeping this separate
+    // from the Flash writer makes the ordering contract directly testable.
+    for remaining in (2..=tips.len()).rev() {
+        seed = seed.wrapping_mul(0x19660d).wrapping_add(0x3c6ef35f);
+        let selected = ((seed >> 10) & 0x7fff) as usize % remaining;
+        tips.swap(remaining - 1, selected);
+    }
+}
+
+fn map_image(fields: &[(String, crate::entities::Value)]) -> &str {
+    atom(fields, "m_image").unwrap_or("")
+}
+#[cfg(test)]
+mod tests {
+    use super::{display_or_fallback, map_image, shuffle_tips};
+    use crate::entities::Value;
+
+    #[test]
+    fn mission_summary_rejects_placeholder_and_key_text() {
+        assert_eq!(
+            display_or_fallback(" lorem ipsum ", "summary_key", "Mission"),
+            "Mission"
+        );
+        assert_eq!(
+            display_or_fallback("summary_key", "summary_key", "Mission"),
+            "Mission"
+        );
+        assert_eq!(
+            display_or_fallback("Authored summary", "summary_key", "Mission"),
+            "Authored summary"
+        );
+    }
+
+    #[test]
+    fn loading_tip_shuffle_is_a_deterministic_permutation() {
+        let mut tips = ["one", "two", "three", "four"];
+        shuffle_tips(&mut tips, 7);
+        let mut sorted = tips;
+        sorted.sort_unstable();
+        assert_eq!(sorted, ["four", "one", "three", "two"]);
+        let mut repeat = ["one", "two", "three", "four"];
+        shuffle_tips(&mut repeat, 7);
+        assert_eq!(tips, repeat);
+    }
+
+    #[test]
+    fn empty_tip_list_remains_empty() {
+        let mut tips: [&str; 0] = [];
+        shuffle_tips(&mut tips, 1);
+        assert!(tips.is_empty());
+    }
+
+    #[test]
+    fn loading_background_comes_from_authored_map_image() {
+        let fields = vec![(
+            "m_image".to_owned(),
+            Value::Atom("textures/loading/mission.png".to_owned()),
+        )];
+        assert_eq!(map_image(&fields), "textures/loading/mission.png");
+        assert_eq!(map_image(&[]), "");
+    }
+}
+
 impl Movie {
     pub fn load(screen: (i32, i32), map: &str, generation: u64) -> Result<Self, String> {
         let catalog = super::pause_menu::installed_catalog()?;
@@ -51,15 +128,7 @@ impl Movie {
         let translate_display =
             |fields: &[(String, crate::entities::Value)], key, fallback: &str| {
                 let value = translate(fields, key);
-                let normalized = value.trim();
-                if normalized.is_empty()
-                    || normalized.eq_ignore_ascii_case("lorem ipsum")
-                    || normalized.eq_ignore_ascii_case(atom(fields, key).unwrap_or(""))
-                {
-                    fallback.to_owned()
-                } else {
-                    value
-                }
+                display_or_fallback(&value, atom(fields, key).unwrap_or(""), fallback)
             };
         let mission_name = translate_display(info, "m_missionName", map);
         let title = format!("{} - {}", int(info, "m_missionIndex", -1), mission_name);
@@ -104,20 +173,13 @@ impl Movie {
                 "loadingData.missionSummary",
                 mission_summary.as_str().into(),
             )?;
-            player.set_value(
-                "loadingData.mapImage",
-                atom(info, "m_image").unwrap_or("").into(),
-            )?;
+            player.set_value("loadingData.mapImage", map_image(info).into())?;
             let mut tips = scope(info, "m_tips").map(list_items).unwrap_or_default();
             // 1400473b0: Fisher-Yates with the engine's LCG. Host clock
             // supplies the timing-dependent seed; no fixed tip selection.
-            let mut seed = crate::platform::performance_counter::counter()
+            let seed = crate::platform::performance_counter::counter()
                 .map_err(crate::flash::avm2::Error::Internal)? as u32;
-            for remaining in (2..=tips.len()).rev() {
-                seed = seed.wrapping_mul(0x19660d).wrapping_add(0x3c6ef35f);
-                let selected = ((seed >> 10) & 0x7fff) as usize % remaining;
-                tips.swap(remaining - 1, selected);
-            }
+            shuffle_tips(&mut tips, seed);
             player.set_value("loadingData.tips.length", (tips.len() as u32).into())?;
             for (index, tip) in tips.iter().enumerate() {
                 let crate::entities::Value::Scope(fields) = tip else {

@@ -909,9 +909,14 @@ impl PhysicsScene {
         world: &mut bevy::prelude::World,
         live: &mut LiveEntities,
         events: &mut EntityEvents,
-        _owner: EntityId,
+        owner: EntityId,
         child: EntityId,
     ) -> Result<(), String> {
+        // Native 7ee0e0 copies the breakable owner's transition frame into
+        // every preconstructed chunk. The owner frame was captured before
+        // StopRigid withdrew its body, so nested breakables retain their own
+        // captured pose while the assembly separates.
+        let owner_frame = self.published_entity_frame(live, owner)?;
         let index = *self
             .entity_registry
             .shared_indices
@@ -920,40 +925,11 @@ impl PhysicsScene {
         if live.get(child).is_none() {
             return Err("Breakable chunk generation stale".into());
         }
-        // A released dynamic child already has its own simulated pose.  The
-        // speaker attached to a turnbuckle is the visible case: replacing it
-        // with the support's frame resets its accumulated rotation at the
-        // instant the support breaks. Static authored chunks still inherit
-        // the breakable owner's pose as before.
-        let live_frame = self.live_dynamic_breakable_frame(index);
-        // Keep the handoff journal through every fallible startup step.  A
-        // retry after a partial ReleaseChunk must reuse the same solver pose;
-        // consuming it before startup would make the retry fall back to the
-        // authored/parent frame and teleport the chunk a second time.
-        let snapshot = self.breakable_dynamic_snapshots.get(&index).copied();
-        // The per-stage journal is the solver-authoritative handoff captured
-        // before this child is detached. Native breakable release consumes
-        // that transition pose; reading the detached body first can observe
-        // the split body's reset/one-publication-behind transform and put a
-        // staged speaker chunk back at its authored height. A live body is
-        // only a fallback for a child that had no transition journal (for
-        // example a dynamically spawned chunk released outside the bind
-        // path).
-        let authored_frame = self.entity_registry.entities[index].frame;
-        let pose_source = if snapshot.is_some() {
-            "stage_journal"
-        } else {
-            "detached_body"
-        };
-        let (frame, velocities) = snapshot
-            .or(live_frame)
-            // Static or not-yet-published chunks retain their own authored
-            // world pose. Replacing that with the owner's pose is the
-            // repeated upward teleport seen on staged speaker debris.
-            .unwrap_or((authored_frame.pose, authored_frame.velocities));
+        let frame = owner_frame.pose;
+        let velocities = owner_frame.velocities;
         if crate::app::breakables::trace_handoff_enabled() {
             eprintln!(
-                "ACTION_BREAKABLE_RELEASE_POSE child={child:?} source={pose_source} position={:?} velocities={velocities:?}",
+                "ACTION_BREAKABLE_RELEASE_POSE owner={owner:?} child={child:?} source=owner_transition position={:?} velocities={velocities:?}",
                 frame.position,
             );
         }

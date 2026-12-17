@@ -97,7 +97,34 @@ pub fn chunk_impulse(center: Vec3, point: Vec3, direction: Vec3, scale: f32, fal
     } else {
         1.0
     };
-    direction * (scale * attenuation)
+    // Damage directions carry the source sweep magnitude in several paths
+    // such as melee. Breakable definitions already provide the impulse
+    // magnitude, so use the direction only and apply that scale once.
+    direction.normalize_or_zero() * (scale * attenuation)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chunk_impulse;
+    use bevy_math::Vec3;
+
+    #[test]
+    fn debris_impulse_uses_authored_scale_once() {
+        let impulse = chunk_impulse(Vec3::ZERO, Vec3::ZERO, Vec3::new(0., 0., 4.), 3., 2.);
+        assert_eq!(impulse, Vec3::new(0., 0., 3.));
+    }
+
+    #[test]
+    fn debris_impulse_falloff_and_zero_direction_are_stable() {
+        assert_eq!(
+            chunk_impulse(Vec3::ZERO, Vec3::new(2., 0., 0.), Vec3::X, 3., 2.),
+            Vec3::ZERO
+        );
+        assert_eq!(
+            chunk_impulse(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 3., 2.),
+            Vec3::ZERO
+        );
+    }
 }
 pub struct Runtime {
     pub definition: Arc<Definition>,

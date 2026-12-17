@@ -83,6 +83,14 @@ fn motion_frame(pose: &BodyPose, axes: Basis, pivot: [f32; 3]) -> (Basis, [f32; 
         rotate_direction(world_to_mass, offset),
     )
 }
+
+fn angular_row_count(kind: &str) -> usize {
+    if kind == "ANGULAR_CONSTRAINT_FIXED" {
+        3
+    } else {
+        2
+    }
+}
 pub(crate) struct Joint {
     pub(crate) settings: ConstraintSettings,
     /// arkCpntConstraint +0x8c bit 1: the motor 1407149f0 disabled on freeze.
@@ -239,8 +247,10 @@ impl Joint {
                 lock(axis, other, perpendicular),
             ]
         };
-        let angular_count =
-            usize::from(self.settings.angular_constraint == "ANGULAR_CONSTRAINT_FIXED") + 2;
+        // A hinge locks the two axes perpendicular to its authored axis.
+        // Fixed constraints lock all three axes. Solving a duplicated third
+        // hinge row injects the same corrective impulse twice each iteration.
+        let angular_count = angular_row_count(&self.settings.angular_constraint);
         // Actual owning entity seconds; the caller supplies its canonical timespace delta.
         let scale = entity_seconds / step.seconds;
         let measured = if entity_seconds > 0. {
@@ -403,6 +413,22 @@ impl Joint {
                 rows.motor_scale,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::angular_row_count;
+
+    #[test]
+    fn hinge_constraints_lock_two_axes() {
+        assert_eq!(angular_row_count("ANGULAR_CONSTRAINT_HINGE"), 2);
+        assert_eq!(angular_row_count("ANGULAR_CONSTRAINT_LIMITED_HINGE"), 2);
+    }
+
+    #[test]
+    fn fixed_constraints_lock_three_axes() {
+        assert_eq!(angular_row_count("ANGULAR_CONSTRAINT_FIXED"), 3);
     }
 }
 pub(crate) fn solve_hinge(
