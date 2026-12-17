@@ -15,6 +15,14 @@ use super::{
     PROBE_SHADER_HANDLE, SKY_SHADER_HANDLE, SURFACE_SHADER_HANDLE, VISTA_SHADER_HANDLE,
 };
 
+/// A local-shadow allocation is optional.  Keep the decision in the renderer
+/// owner so a failed texture does not leave every later frame submitting the
+/// same invalid view.
+#[derive(Resource, Default)]
+struct LocalShadowFailureState {
+    disabled: bool,
+}
+
 /// Adapt owner errors at the host schedule boundary. Keeping the callback
 /// generic preserves a distinct system identity for each registered function.
 fn gameplay_system<F>(
@@ -28,9 +36,60 @@ where
 
 fn handle_render_error(
     error: &bevy::render::error_handler::RenderError,
-    _main_world: &mut World,
-    _render_world: &mut World,
+    main_world: &mut World,
+    render_world: &mut World,
 ) -> bevy::render::error_handler::RenderErrorPolicy {
+    // A failed local-shadow allocation leaves the wgpu texture invalid. The
+    // renderer's StopRendering policy keeps polling that same error every
+    // frame, which used to produce an unbounded error/OOM loop. Retire the
+    // optional shadow submission and its owner before resuming the rest of
+    // the frame.
+    let source = format!("{:?}", error.source);
+    let mentions_local_shadow = |text: &str| {
+        text.contains("local shadow")
+            || text.contains("local atlas")
+            || text.contains("local static cache")
+    };
+    let shadow_failure_was_seen = main_world
+        .get_resource::<LocalShadowFailureState>()
+        .is_some_and(|state| state.disabled);
+    let local_shadow_failure = (error.ty
+        == bevy::render::error_handler::ErrorType::OutOfMemory
+        && main_world.contains_resource::<local_shadow_updates::LocalShadowOwner>())
+        || (matches!(
+            error.ty,
+            bevy::render::error_handler::ErrorType::Validation
+        ) && (mentions_local_shadow(&error.description) || mentions_local_shadow(&source)));
+    if local_shadow_failure {
+        if let Some(owner) = main_world.remove_resource::<local_shadow_updates::LocalShadowOwner>()
+        {
+            if let Some(mut images) = main_world.get_resource_mut::<Assets<Image>>() {
+                images.remove(owner.atlas_image.id());
+                images.remove(owner.cache_image.id());
+            }
+        }
+        main_world.remove_resource::<local_shadow_updates::LocalShadowCpu>();
+        main_world.remove_resource::<local_shadow_updates::LocalShadowDraws>();
+        main_world.insert_resource(shadow_pass::LocalShadowSceneFrame::default());
+        render_world.insert_resource(shadow_pass::LocalShadowSceneFrame::default());
+        main_world.insert_resource(LocalShadowFailureState { disabled: true });
+        error!(
+            "Optional local shadows disabled after a recoverable renderer allocation failure"
+        );
+        return bevy::render::error_handler::RenderErrorPolicy::Ignore;
+    }
+    // wgpu may report the follow-up validation error after the owner has been
+    // retired. It is the same failed optional feature, so discard it instead
+    // of returning to StopRendering and polling it forever.
+    if shadow_failure_was_seen
+        && matches!(
+            error.ty,
+            bevy::render::error_handler::ErrorType::OutOfMemory
+                | bevy::render::error_handler::ErrorType::Validation
+        )
+    {
+        return bevy::render::error_handler::RenderErrorPolicy::Ignore;
+    }
     error!(
         "Renderer error contained without terminating the client: {:?}",
         error.ty

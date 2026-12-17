@@ -323,31 +323,11 @@ pub fn limit_frame_rate(mut state: ResMut<DisplaySettings>) {
 /// `state` comes from [`initial_window`].
 pub struct DisplaySettingsPlugin(pub std::sync::Mutex<Option<DisplaySettings>>);
 
-/// Host integration: winit's exclusive window is topmost. Yield it when the
-/// user activates another application, without changing the selected video mode.
-fn yield_fullscreen_on_focus_loss(
-    mut focus: MessageReader<bevy::window::WindowFocused>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
-) {
-    for event in focus.read() {
-        if !event.focused {
-            if let Ok(mut window) = windows.get_mut(event.window) {
-                if matches!(window.mode, WindowMode::Fullscreen(..)) {
-                    window.set_minimized(true);
-                }
-            }
-        }
-    }
-}
-
 impl Plugin for DisplaySettingsPlugin {
     fn build(&self, app: &mut App) {
         let state = self.0.lock().unwrap().take().unwrap_or_default();
         app.insert_resource(state)
-            .add_systems(
-                First,
-                (apply_display_settings, yield_fullscreen_on_focus_loss).chain(),
-            )
+            .add_systems(First, apply_display_settings)
             .add_systems(Last, limit_frame_rate);
     }
 }

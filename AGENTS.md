@@ -5,6 +5,7 @@ Keep this file short and operational. It is not a roadmap or a research log.
 ## Objective and evidence
 
 - The objective is a faithful, playable Rust rewrite using assets from the user's installed Dishonored 2 copy.
+- Every change must serve the complete, maintainable rewrite and its future development. Do not trade away the final implementation for a narrow demonstration, temporary workaround, or test-only path.
 - Use the Dishonored 2 Ghidra decompilation dump or MCP whenever a claim about an original mechanic depends on executable code. If Ghidra MCP is unavailable, find other way to use ghidra.
 - Implement behavior in the rewrite only when it is supported by original game files, decompiled game code, or measured game behavior. Never invent or substitute any unsupported behavior, regardless of subsystem or implementation detail. If the original behavior is not yet understood, investigate it until it can be implemented from evidence.
 - When correcting writing code, first trace how the original game handles the relevant path, then rewrite that behavior in Rust.
