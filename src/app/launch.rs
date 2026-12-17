@@ -425,6 +425,29 @@ pub(super) fn build(
     if let HostMode::Offscreen { extent, .. } = mode {
         super::offscreen_runtime::install(&mut app, extent)?;
     }
+    // These are session/bootstrap owners. They must continue to run while the
+    // loading screen is active. Register them before the loading scheduler
+    // snapshot so the scene gate does not deadlock inventory rehydration and
+    // equipment admission behind ScenePublished.
+    app.add_systems(
+        Update,
+        (
+            super::player_actions::advance_selection,
+            super::runtime_materials::equipment_admission::advance,
+            super::runtime_materials::coordinate
+                .run_if(super::runtime_materials::needs_update),
+        )
+            .chain()
+            .before(super::player::sample_player_input),
+    );
+    app.add_systems(
+        PreUpdate,
+        (
+            super::player_statistics::bind_prepared_chapter,
+            super::interaction_focus::initialize_inventory,
+        )
+            .chain(),
+    );
     let loading_schedules = super::loading_screen::Schedules::capture(&mut app);
     app.add_systems(
         Update,
@@ -518,8 +541,6 @@ pub(super) fn build(
                     super::player::sample_player_input,
                     camera_controls.run_if(super::pause_menu::game_not_paused),
                     super::interaction_focus::apply_inventory_modifiers,
-                    super::player_actions::advance_selection,
-                    super::runtime_materials::equipment_admission::advance,
                     super::runtime_entities::advance_frame,
                     super::ai_world::creation::update,
                     super::weapon_firing::prepare,
@@ -650,14 +671,6 @@ pub(super) fn build(
                 .before(shadow_updates::collect_model_casters),
         )
         .add_systems(
-            PreUpdate,
-            (
-                super::player_statistics::bind_prepared_chapter,
-                super::interaction_focus::initialize_inventory,
-            )
-                .chain(),
-        )
-        .add_systems(
             PostUpdate,
             super::interactions::sync_boxes.after(super::model_motion::publish_model_poses),
         )
@@ -720,7 +733,6 @@ pub(super) fn build(
                 gameplay_system(super::physics_scene::fx_component::update),
                 super::usable_effects::prepare_requests,
                 super::runtime_fx_images::synchronize,
-                super::runtime_materials::coordinate.run_if(super::runtime_materials::needs_update),
                 super::projected_decals::publish_runtime,
                 super::usable_effects::publish,
             )
