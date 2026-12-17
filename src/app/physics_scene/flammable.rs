@@ -546,37 +546,6 @@ fn advance_burning_scenes(
             component.burning_scenes.clear();
             component.burning_sounds.clear();
             component.burning_sound_cursor = 0;
-            // Material effects are uniforms on the live render material. The
-            // scene owns that material after the fire tail ends, so explicitly
-            // clear the authored burn channel instead of leaving the orange
-            // midpoint value behind for the next spawn or another nest that
-            // shares the same material binding.
-            if let Some(id) = component
-                .owner
-                .entity
-                .and_then(|index| shared_ids.get(index).copied())
-            {
-                if let Some((name, _)) = live.get(id) {
-                    let placements = world
-                        .get_resource::<super::super::RenderSourcePlacements>()
-                        .map(|sources| {
-                            sources
-                                .0
-                                .iter()
-                                .enumerate()
-                                .filter_map(|(index, placement)| {
-                                    placement.id.eq_ignore_ascii_case(name).then_some(index)
-                                })
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    super::super::runtime_materials::set_material_effect(
-                        world,
-                        placements,
-                        bevy_math::Vec4::ZERO,
-                    );
-                }
-            }
         }
     }
     for (entity, event) in sound_posts {

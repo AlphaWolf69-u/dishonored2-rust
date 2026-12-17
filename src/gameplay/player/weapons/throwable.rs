@@ -649,22 +649,6 @@ impl super::super::Player {
             if let Some(identity) = self.throwable_identity.take() {
                 self.holstered_throwables.insert(identity, runtime);
             }
-            // The throwable publisher owns the temporary Empty arm pose. On
-            // a weapon switch restore the incoming equipment pose here so a
-            // grenade cannot leave an untextured hand in the next weapon's
-            // view. The normal equipment state machine still owns the final
-            // blend and can replace this request on the same frame.
-            if self.equipment_archetypes[0] != Some(4) {
-                let restore = self
-                    .equipment_changes
-                    .preferred(0)
-                    .and_then(|equipment| equipment.loco_equip_state.clone());
-                if let Some(name) = restore {
-                    if let Some(arm) = self.body.arms.first_mut() {
-                        arm.request_equipment(&name);
-                    }
-                }
-            }
         }
     }
     /// 639d80: the weapon's magazine transition changes the base left-arm
@@ -727,14 +711,6 @@ impl super::super::Player {
     }
     pub fn throwable_effects_pending(&self) -> bool {
         !self.throwable_effects.is_empty()
-            || self
-                .throwable
-                .as_ref()
-                .is_some_and(|runtime| !runtime.effects.is_empty())
-            || self
-                .holstered_throwables
-                .values()
-                .any(|runtime| !runtime.effects.is_empty())
     }
     pub fn handle_throwable_animation_event(
         &mut self,

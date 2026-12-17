@@ -360,26 +360,7 @@ impl Blink {
                     && (height - (target.position.z - hit_position.z)) / height < ratio
             });
         let mut selected_mantle = None;
-        // Keep an already admitted mantle while the view moves inside the
-        // snap cone. Replacing it with the sensor's newly sampled candidate
-        // every frame made the preview oscillate when the two deferred
-        // sweeps landed on opposite sides of a ledge.
-        if let Some(lock) = self.lock {
-            let cosine = self.settings.snap_angle.to_radians().cos();
-            let previous = normalized(lock.position - lock.origin);
-            let current = normalized(input.camera_position - lock.origin);
-            if wall
-                && !cover
-                && previous.dot(current) > cosine
-                && lock.direction.dot(d) > cosine
-            {
-                candidate = lock.origin;
-                selected_mantle = Some(lock.destination);
-            } else {
-                self.lock = None;
-            }
-        }
-        if selected_mantle.is_none() && wall && mantle.is_some() && !cover {
+        if wall && mantle.is_some() && !cover {
             let destination = mantle.unwrap();
             self.lock = Some(MantleLock {
                 destination,
@@ -388,6 +369,16 @@ impl Blink {
                 position: input.camera_position,
             });
             selected_mantle = Some(destination);
+        } else if let Some(lock) = self.lock {
+            let cosine = self.settings.snap_angle.to_radians().cos();
+            let previous = normalized(lock.position - lock.origin);
+            let current = normalized(input.camera_position - lock.origin);
+            if previous.dot(current) > cosine && lock.direction.dot(d) > cosine {
+                candidate = lock.origin;
+                selected_mantle = Some(lock.destination);
+            } else {
+                self.lock = None;
+            }
         }
         let state = if selected_mantle.is_some() {
             8

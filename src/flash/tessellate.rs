@@ -8,6 +8,7 @@
 //! decomposition; it differs from Iggy's triangle layout but not from its
 //! covered area. Anti-aliasing of edges is not reproduced.
 use crate::assets::iggy::shape::{Layer, Segment};
+
 /// Curve flattening tolerance in device pixels. Iggy derives its tolerance
 /// from the draw scale and player+0x1e80 (`FUN_1410aaff0`); that value is
 /// not read yet.
@@ -69,19 +70,6 @@ pub fn flatten(a: [f32; 2], c: [f32; 2], b: [f32; 2], tolerance: f32, out: &mut 
 /// Even-odd triangulation of a set of edges: scanline bands between edge
 /// endpoints, paired crossings per band, two triangles per trapezoid.
 pub fn triangulate(edges: &[Edge]) -> Vec<[f32; 2]> {
-    // Authored Iggy paths occasionally contain an open edge or a degenerate
-    // segment while a movie is changing state. Feeding those crossings to
-    // the even/odd pairer creates an enormous triangle spanning unrelated
-    // UI objects. Drop invalid edges before building the scanline bands.
-    let edges: Vec<Edge> = edges
-        .iter()
-        .copied()
-        .filter(|edge| {
-            edge.a.iter().chain(edge.b.iter()).all(|value| value.is_finite())
-                && edge.a != edge.b
-                && (edge.a[1] - edge.b[1]).abs() > 1e-6
-        })
-        .collect();
     let mut ys: Vec<f32> = edges.iter().flat_map(|e| [e.a[1], e.b[1]]).collect();
     ys.sort_by(f32::total_cmp);
     ys.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
@@ -104,12 +92,6 @@ pub fn triangulate(edges: &[Edge]) -> Vec<[f32; 2]> {
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         for pair in spans.chunks_exact(2) {
             let (l, r) = (pair[0], pair[1]);
-            // A valid even/odd pair remains ordered at both band edges. An
-            // inverted pair means an open or crossing contour was paired
-            // across a gap and would render as a long diagonal strip.
-            if l.0 > r.0 || l.1 > r.1 || l.2 > r.2 {
-                continue;
-            }
             let (tl, tr, bl, br) = ([l.1, y0], [r.1, y0], [l.2, y1], [r.2, y1]);
             out.extend([tl, tr, br, tl, br, bl]);
         }

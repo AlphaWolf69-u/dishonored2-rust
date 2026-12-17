@@ -89,11 +89,7 @@ pub(in crate::app) fn snapshot(
             } else if let Some(weapon) = player
                 .throwable
                 .as_ref()
-                // The live throwable is the authoritative selected
-                // component. Some authored equipment overlays report a
-                // generic archetype while the player is already in the
-                // throw state, which previously hid the gadget row.
-                .filter(|_| equipment.archetype == 4 || player.throwable.is_some())
+                .filter(|_| equipment.archetype == 4)
             {
                 //6729b0 selects the authored lob variant from the live
                 //throwable's low-throw state, not from the inventory item.

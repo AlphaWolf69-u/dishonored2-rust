@@ -101,46 +101,6 @@ pub struct Layer {
     pub stencil_test: u8,
 }
 
-fn interpolate_vertex(a: Vertex, b: Vertex, t: f32) -> Vertex {
-    let mix = |x: f32, y: f32| x + (y - x) * t;
-    Vertex {
-        position: [mix(a.position[0], b.position[0]), mix(a.position[1], b.position[1])],
-        uv: [mix(a.uv[0], b.uv[0]), mix(a.uv[1], b.uv[1])],
-        mul: std::array::from_fn(|index| mix(a.mul[index], b.mul[index])),
-        add: std::array::from_fn(|index| mix(a.add[index], b.add[index])),
-        params: [mix(a.params[0], b.params[0]), mix(a.params[1], b.params[1])],
-        w: mix(a.w, b.w),
-    }
-}
-
-fn clip_near_plane(polygon: &mut Vec<Vertex>, near: f32) {
-    let input = std::mem::take(polygon);
-    if input.is_empty() {
-        return;
-    }
-    let mut output = Vec::with_capacity(input.len() + 1);
-    let mut previous = *input.last().unwrap();
-    let mut previous_inside = previous.w >= near;
-    for current in input {
-        let current_inside = current.w >= near;
-        if current_inside != previous_inside {
-            let denominator = current.w - previous.w;
-            let t = if denominator.abs() > f32::EPSILON {
-                (near - previous.w) / denominator
-            } else {
-                0.0
-            };
-            output.push(interpolate_vertex(previous, current, t.clamp(0.0, 1.0)));
-        }
-        if current_inside {
-            output.push(current);
-        }
-        previous = current;
-        previous_inside = current_inside;
-    }
-    *polygon = output;
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct DrawList {
     pub vertices: Vec<Vertex>,
@@ -285,34 +245,12 @@ impl Builder<'_> {
             // 3D content reaches the projection in local units (`FUN_14103b040`).
             Some(world) => {
                 let projection = self.projection;
-                let projected: Vec<Vertex> = vertices
-                    .into_iter()
-                    .map(|mut v| {
-                        let (p, w) = projection.project(&world, v.position[0], v.position[1]);
-                        v.position = p;
-                        v.w = w;
-                        v
-                    })
-                    .collect();
-                // Flash world movies contain ordinary triangle lists. Clip
-                // each triangle against the camera plane before it reaches
-                // the GPU. Without this, a point crossing the plane produces
-                // an unbounded perspective divisor and a bright diagonal
-                // strip across the weapon wheel and other HUD movies.
-                for triangle in projected.chunks_exact(3) {
-                    let mut polygon = triangle.to_vec();
-                    clip_near_plane(&mut polygon, 1e-3);
-                    if polygon.len() < 3 {
-                        continue;
-                    }
-                    for index in 1..polygon.len() - 1 {
-                        self.out.vertices.extend([
-                            polygon[0],
-                            polygon[index],
-                            polygon[index + 1],
-                        ]);
-                    }
-                }
+                self.out.vertices.extend(vertices.into_iter().map(|mut v| {
+                    let (p, w) = projection.project(&world, v.position[0], v.position[1]);
+                    v.position = p;
+                    v.w = w;
+                    v
+                }));
             }
             None => self.out.vertices.extend(vertices),
         }
@@ -348,6 +286,7 @@ impl Builder<'_> {
             stencil_clear: 0,
         });
     }
+
     /// `FUN_14109a670`: clear every dirty bit (GDraw `+0x28`); dirty slots
     /// become clean.
     fn clear_dirty(&mut self) {
