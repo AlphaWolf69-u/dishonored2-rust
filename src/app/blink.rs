@@ -141,6 +141,7 @@ pub(super) struct Runtime {
     was_active: bool,
     time: Option<TimeLease>,
     damage: Option<Arc<crate::assets::damage::Declaration>>,
+    last_aim: Option<AimKey>,
 }
 #[derive(Default)]
 struct BlinkProfile {
@@ -176,6 +177,37 @@ impl BlinkProfile {
             self.breakable_ns as f64 / self.breakable_calls.max(1) as f64 / 1_000_000.0,
             self.mantle_calls,
             self.mantle_ns as f64 / self.mantle_calls.max(1) as f64 / 1_000_000.0);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AimKey {
+    camera: Vec3,
+    physical: Vec3,
+    direction: Vec3,
+    current_shape: usize,
+    horizontal_distance: f32,
+    clearance: f32,
+}
+impl AimKey {
+    fn still_matches(self, input: &BlinkInput<'_>) -> bool {
+        self.current_shape == input.current_shape
+            && self.camera.distance_squared(input.camera_position) <= 0.0001
+            && self.physical.distance_squared(input.physical_position) <= 0.0001
+            && self.direction.dot(input.camera_direction) >= 0.99999
+            && (self.horizontal_distance - input.horizontal_distance).abs() <= 0.001
+            && (self.clearance - input.clearance).abs() <= 0.001
+            && input.assassination_target.is_none()
+    }
+    fn from_input(input: &BlinkInput<'_>) -> Self {
+        Self {
+            camera: input.camera_position,
+            physical: input.physical_position,
+            direction: input.camera_direction,
+            current_shape: input.current_shape,
+            horizontal_distance: input.horizontal_distance,
+            clearance: input.clearance,
+        }
     }
 }
 impl Runtime {
@@ -216,6 +248,7 @@ impl Runtime {
             was_active: false,
             time: None,
             damage: prepared.damage,
+            last_aim: None,
         }
     }
     /// The actual owned-component admission generation identifies its FX
@@ -256,6 +289,12 @@ impl Runtime {
             return Ok(false);
         };
         let input = input(player, (view.origin, view.axis), &self.shapes);
+        if self
+            .last_aim
+            .is_some_and(|key| key.still_matches(&input))
+        {
+            return Ok(true);
+        }
         let mut stats = QueryStats::default();
         let mut world = World {
             queries,
@@ -270,6 +309,7 @@ impl Runtime {
             stats: &mut stats,
         };
         self.blink.aim(&mut world, &input);
+        self.last_aim = Some(AimKey::from_input(&input));
         let error = world.error.borrow_mut().take();
         drop(world);
         if let Some(started) = started {
@@ -317,6 +357,7 @@ impl Runtime {
         self.blink.cast_request(&input)
     }
     pub fn cancel(&mut self, player: &mut Player) {
+        self.last_aim = None;
         if !self.has_activity() {
             self.blink.cancel();
         }

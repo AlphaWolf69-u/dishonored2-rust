@@ -310,6 +310,11 @@ struct WwiseRegistry {
     states: bevy_backend::StateGroups,
     /// The level's listed sound events were prepared at load.
     preloaded: bool,
+    /// Listed event decoding is overlapped with world admission. The old
+    /// startup system waited for every event before the loading movie could
+    /// advance, which made audio metadata alone add more than twenty seconds
+    /// to level loading.
+    preload_task: Option<acquisition::Job<Vec<(u32, Vec<SourceAction>)>>>,
     level_prepared: bool,
     stream_acquisition: Arc<std::sync::Mutex<(u64, u64, u64, std::time::Duration)>>,
     stream_io: Arc<crate::assets::wwise::stream_io::ReadPool>,
@@ -1161,6 +1166,7 @@ pub(super) fn begin_level(world: &mut World) {
     registry.packages.retain(|path, _| packages.contains(path));
     registry.stream_io.retain_packages(&packages);
     registry.preloaded = false;
+    registry.preload_task = None;
     registry.level_prepared = false;
     world
         .resource::<bevy_backend::Engine>()
@@ -1270,6 +1276,8 @@ impl Plugin for SoundPlugin {
                 bevy_backend::retire,
                 spatial::update,
                 reservations::advance,
+                preload_level_events,
+                poll_preloaded_level_events,
                 prepare_level_sounds,
                 level::update,
                 music::update.run_if(super::loading_screen::is_playing),
@@ -1623,28 +1631,98 @@ fn preload_level_events(
     contacts: Option<Res<contacts::ContactSounds>>,
     source: Option<Res<super::level_prepare::LevelSourceReads>>,
 ) {
-    if registry.preloaded {
+    if registry.preloaded || registry.preload_task.is_some() {
         return;
     }
     let Some(source) = source else { return };
     let (catalog, map) = source.acquisition_source();
-    prepare_listed_events(
-        &mut registry,
-        None,
+    let started = std::time::Instant::now();
+    let result = listed_event_ids(
         contacts.as_deref().and_then(|c| c.declarations()),
         catalog,
         map,
     );
+    let events = match result {
+        Ok(events) => events,
+        Err(error) => {
+            crate::loading::complete(LISTED_SOUNDS_GATE);
+            warn!("Level sound events not preloaded: {error}");
+            return;
+        }
+    };
+    let Some(pool) = registry.source_jobs.upgrade() else {
+        crate::loading::complete(LISTED_SOUNDS_GATE);
+        warn!("Level sound preparation worker is unavailable");
+        return;
+    };
+    let event_count = events.len();
+    let snapshot = Arc::new(registry.decode_snapshot());
+    registry.preload_task = Some(pool.submit("listed sound events", 0, move || {
+        let workers = bevy::tasks::ComputeTaskPool::get().thread_num().max(1);
+        let decode_pool = bevy::tasks::TaskPoolBuilder::new()
+            .num_threads(workers)
+            .thread_name("listed sound decode".to_owned())
+            .build();
+        decode_pool
+            .scope_with_executor(
+                crate::platform::worker_topology::scope_ticks_pool(),
+                None,
+                |scope| {
+                    for chunk in events.chunks(events.len().div_ceil(workers).max(1)) {
+                        let snapshot = Arc::clone(&snapshot);
+                        scope.spawn(async move {
+                            chunk
+                                .iter()
+                                .copied()
+                                .filter_map(|event| {
+                                    snapshot
+                                        .decode_event(event)
+                                        .ok()
+                                        .map(|actions| (event, actions))
+                                })
+                                .collect::<Vec<_>>()
+                        });
+                    }
+                },
+            )
+            .into_iter()
+            .flatten()
+            .collect()
+    }));
+    if crate::env_is!("DH2_DEBUG_LOAD_TIMING", "1") {
+        eprintln!(
+            "LOAD listed sound preparation queued: events={} scan_ms={:.3}",
+            event_count,
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+    }
 }
-fn prepare_listed_events(
-    registry: &mut WwiseRegistry,
-    acquisition_pool: Option<&bevy::tasks::TaskPool>,
+fn poll_preloaded_level_events(mut registry: ResMut<WwiseRegistry>) {
+    let Some(task) = registry.preload_task.as_mut() else {
+        return;
+    };
+    let Some(prepared) = task.take() else {
+        return;
+    };
+    let count = prepared.len();
+    registry.sources.extend(
+        prepared
+            .into_iter()
+            .map(|(event, actions)| (event, Arc::new(actions))),
+    );
+    registry.preload_task = None;
+    registry.preloaded = true;
+    crate::loading::complete(LISTED_SOUNDS_GATE);
+    super::load_timing::mark_detail(
+        "sound events",
+        &format!("sound events: {count} listed prepared asynchronously"),
+    );
+}
+fn listed_event_ids(
     declarations: Option<&declaration_texts::DeclarationTexts>,
     catalog: &crate::archive::Catalog,
     map: &str,
-) {
-    let started = std::time::Instant::now();
-    let result = (|| -> Result<Vec<u32>, String> {
+) -> Result<Vec<u32>, String> {
         let base = catalog.base();
         let map = map
             .trim_start_matches("maps/")
@@ -1708,25 +1786,6 @@ fn prepare_listed_events(
             eprintln!("MEMORY listed sound declaration sources: map={map} cache_hits={hits} reads={reads} decoded_bytes={decoded_bytes} events={} signature={:08x}", events.len(), crc.sum());
         }
         Ok(events)
-    })();
-    let events = match result {
-        Ok(events) => events,
-        Err(error) => {
-            crate::loading::complete(LISTED_SOUNDS_GATE);
-            return warn!("Level sound events not preloaded: {error}");
-        }
-    };
-    let count = prepare_all(registry, &events, acquisition_pool);
-    registry.preloaded = true;
-    crate::loading::complete(LISTED_SOUNDS_GATE);
-    super::load_timing::mark_detail(
-        "sound events",
-        &format!(
-            "sound events: {count} of {} listed prepared in {:.1}s",
-            events.len(),
-            started.elapsed().as_secs_f64()
-        ),
-    );
 }
 
 /// Level loading gates of this plugin.
@@ -2465,20 +2524,10 @@ impl AudioPreparation {
             map,
             self.playback,
         );
-        // Host: cold media reads/decodes must not occupy the frame executor.
-        // Keep its existing parallelism rather than the smaller async pool,
-        // and release these workers before scene preparation continues.
-        let pool = bevy::tasks::TaskPoolBuilder::new()
-            .num_threads(bevy::tasks::ComputeTaskPool::get().thread_num().max(1))
-            .thread_name("sound acquisition".to_owned())
-            .build();
-        prepare_listed_events(
-            &mut self.registry,
-            Some(&pool),
-            contacts.declarations(),
-            &catalog,
-            map,
-        );
+        // Listed event graphs are queued by the live audio owner after this
+        // scene snapshot is published. Keeping the cold media decode out of
+        // ScenePreparation lets it overlap with probes, physics and model
+        // admission while preserving the same loading gate.
         commands.insert_resource(contacts);
     }
     pub fn publish(self, world: &mut World) {

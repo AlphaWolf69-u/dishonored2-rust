@@ -31,10 +31,17 @@ pub(super) struct Hearts {
     sensor_definition: Option<Arc<sensor::Definition>>,
     sensor_sound: Option<Arc<SoundEventDeclaration>>,
     sensor_scope: Option<Arc<str>>,
+    /// The HUD message state produced by the authored Heart sensor. Keeping
+    /// this on the sensor owner prevents the prompt from being lost between
+    /// the gameplay and HUD schedules.
+    nearby_message: bool,
     subscription: Option<EntityId>,
     view: Option<bevy::ecs::query::QueryState<&'static Projection, With<Camera3d>>>,
 }
 impl Hearts {
+    pub(super) fn nearby_message(&self) -> bool {
+        self.nearby_message
+    }
     /// Borrow the real selected Speech event, never the Heart equip event.
     pub(super) fn current_bark_event(&self, id: EntityId) -> Option<(u32, Emitter)> {
         self.entries
@@ -453,6 +460,15 @@ pub(super) fn update(world: &mut World, default_mode: bool) -> Result<(), String
             },
         )?;
         let equipped = owner.entries.values().any(|entry| entry.runtime.equipped);
+        if let Some(definition) = &owner.sensor_definition {
+            if let Some(visible) = owner.sensor.message(
+                definition,
+                equipped,
+                world.resource::<ClockRuntime>().entity_delta(target).unwrap_or(0.0),
+            ) {
+                owner.nearby_message = visible;
+            }
+        }
         if equipped {
             //612c70 re-requests persistent67 when another state interrupted
             //it; an already active state never accumulates duplicate requests.

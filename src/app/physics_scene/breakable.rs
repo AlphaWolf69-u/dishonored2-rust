@@ -912,11 +912,6 @@ impl PhysicsScene {
         owner: EntityId,
         child: EntityId,
     ) -> Result<(), String> {
-        // Native 7ee0e0 copies the breakable owner's transition frame into
-        // every preconstructed chunk. The owner frame was captured before
-        // StopRigid withdrew its body, so nested breakables retain their own
-        // captured pose while the assembly separates.
-        let owner_frame = self.published_entity_frame(live, owner)?;
         let index = *self
             .entity_registry
             .shared_indices
@@ -925,11 +920,25 @@ impl PhysicsScene {
         if live.get(child).is_none() {
             return Err("Breakable chunk generation stale".into());
         }
-        let frame = owner_frame.pose;
-        let velocities = owner_frame.velocities;
+        // A released dynamic child owns its solver pose. Reusing the owner's
+        // frame here teleports nested debris and resets accumulated rotation.
+        // Static chunks fall back to their authored world frame.
+        let live_frame = self.live_dynamic_breakable_frame(index);
+        let snapshot = self.breakable_dynamic_snapshots.get(&index).copied();
+        let authored_frame = self.entity_registry.entities[index].frame;
+        let source = if snapshot.is_some() {
+            "stage_journal"
+        } else if live_frame.is_some() {
+            "detached_body"
+        } else {
+            "authored"
+        };
+        let (frame, velocities) = snapshot
+            .or(live_frame)
+            .unwrap_or((authored_frame.pose, authored_frame.velocities));
         if crate::app::breakables::trace_handoff_enabled() {
             eprintln!(
-                "ACTION_BREAKABLE_RELEASE_POSE owner={owner:?} child={child:?} source=owner_transition position={:?} velocities={velocities:?}",
+                "ACTION_BREAKABLE_RELEASE_POSE owner={owner:?} child={child:?} source={source} position={:?} velocities={velocities:?}",
                 frame.position,
             );
         }

@@ -227,24 +227,28 @@ impl Joint {
         let axis = self.settings.angular_axis;
         let perpendicular = (axis + 1) % 3;
         let other = (axis + 2) % 3;
-        let lock = |axis: usize, other: usize, perpendicular: usize| {
+        let lock = |axis: usize, other: usize, perpendicular: usize, negate: bool| {
             solver::angular_lock_row(
                 ca,
                 cb,
                 xyz(fa[axis]),
-                xyz(fb[other]),
+                xyz(fb[other]).map(|v| if negate { -v } else { v }),
                 xyz(fb[perpendicular]),
                 inverse_step_tau,
                 step.damping,
             )
         };
         let angular = if self.settings.angular_constraint == "ANGULAR_CONSTRAINT_FIXED" {
-            [lock(0, 1, 2), lock(1, 2, 0), lock(2, 0, 1)]
+            [
+                lock(0, 1, 2, false),
+                lock(1, 2, 0, false),
+                lock(2, 0, 1, false),
+            ]
         } else {
             [
-                lock(axis, other, perpendicular),
-                lock(axis, perpendicular, other),
-                lock(axis, other, perpendicular),
+                lock(axis, other, perpendicular, false),
+                lock(axis, perpendicular, other, true),
+                lock(axis, other, perpendicular, false),
             ]
         };
         // A hinge locks the two axes perpendicular to its authored axis.

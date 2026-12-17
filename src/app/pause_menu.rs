@@ -393,6 +393,7 @@ pub struct PauseMenu {
     hud_failed: bool,
     power_wheel_open: bool,
     hud_interaction: Option<super::hud_movie::Interaction>,
+    hud_heart_prompt: bool,
     hud_oxygen: Option<super::hud_movie::Oxygen>,
     hud_health: Option<super::hud_movie::Health>,
     hud_mana: Option<super::hud_movie::Mana>,
@@ -515,6 +516,7 @@ impl Default for PauseMenu {
             hud_failed: false,
             power_wheel_open: false,
             hud_interaction: None,
+            hud_heart_prompt: false,
             hud_oxygen: None,
             hud_health: None,
             hud_mana: None,
@@ -1402,6 +1404,7 @@ pub fn update_pause_menu(
     mut image_service: super::resident_images::UiImageService,
     hud_data: (
         Option<Res<super::interaction_focus::FocusedInteraction>>,
+        Option<Res<super::heart::Hearts>>,
         Option<ResMut<super::player::PlayerState>>,
         Option<ResMut<super::interaction_focus::DiscoveredDocuments>>,
         Option<ResMut<super::physics_scene::PhysicsScene>>,
@@ -1414,6 +1417,7 @@ pub fn update_pause_menu(
     let (mut keys, mut gamepad) = input_events;
     let (
         focused,
+        hearts,
         mut player_state,
         mut documents,
         mut physics_scene,
@@ -1460,8 +1464,12 @@ pub fn update_pause_menu(
         }
         menu.hud_started = true;
     }
+    let heart_prompt = hearts
+        .as_ref()
+        .is_some_and(|owner| owner.nearby_message());
     let focus_changed = focused.as_ref().is_some_and(|focus| focus.is_changed())
-        || (focused.is_none() && menu.hud_interaction.is_some());
+        || (focused.is_none() && menu.hud_interaction.is_some())
+        || heart_prompt != menu.hud_heart_prompt;
     if menu.hud_started
         && !menu.hud_failed
         && !super::loading_screen::is_loading(&loading)
@@ -1479,7 +1487,17 @@ pub fn update_pause_menu(
                 name_postfix: prompt.name_postfix.clone(),
                 hold: prompt.hold,
                 locked: prompt.locked,
-            });
+            })
+            .or_else(|| heart_prompt.then(|| super::hud_movie::Interaction {
+                entity: "heart_sensor".to_owned(),
+                kind: 0,
+                action_label: String::new(),
+                game_action: String::new(),
+                name: "There is a rune or amulet nearby".to_owned(),
+                name_postfix: String::new(),
+                hold: false,
+                locked: false,
+            }));
         if interaction != menu.hud_interaction {
             let _ = menu
                 .commands
@@ -1487,6 +1505,7 @@ pub fn update_pause_menu(
             menu.hud_interaction = interaction;
             menu.hud_force = true;
         }
+        menu.hud_heart_prompt = heart_prompt;
     }
     if menu.hud_started
         && !menu.hud_failed
