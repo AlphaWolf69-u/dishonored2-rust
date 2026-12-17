@@ -184,7 +184,7 @@ pub(super) struct Acquisition {
     initial_load: bool,
     render_finished: bool,
     continued: bool,
-    debug_continued: bool,
+    continue_sent: bool,
     completion_visible: bool,
     gpu: GpuReadiness,
     pending: Vec<&'static str>,
@@ -329,7 +329,7 @@ pub(super) fn install(
         initial_load: true,
         render_finished: false,
         continued: false,
-        debug_continued: false,
+        continue_sent: false,
         completion_visible: false,
         gpu,
         pending: Vec::new(),
@@ -669,7 +669,7 @@ fn acquire(world: &mut World) {
         state.movie = None;
         state.movie_visible = false;
         state.continued = false;
-        state.debug_continued = false;
+        state.continue_sent = false;
         state.completion_visible = false;
         state.render_finished = false;
         state.tick = 0.0;
@@ -1457,23 +1457,15 @@ fn loading_input(
             pause.loading_button(false, index);
         }
     }
-    // Host diagnostic: use the movie's real input route after completion,
-    // allowing unattended loading checks without bypassing its state machine.
-    if !state.debug_continued
-        && state.completion_visible
-        && (matches!(
-            std::env::var("DH2_DEBUG_CONTINUE_LOADING").as_deref(),
-            Ok("1" | "mouse")
-        ) || crate::env_present!("DH2_BENCHMARK_SECONDS"))
-    {
-        if crate::env_is!("DH2_DEBUG_CONTINUE_LOADING", "mouse") {
-            pause.loading_button(true, 0);
-            pause.loading_button(false, 0);
-        } else {
-            pause.loading_key(true, 13);
-            pause.loading_key(false, 13);
-        }
-        state.debug_continued = true;
+    // The engine advances the loading movie as soon as all required resources
+    // are ready.  The old host only did this for diagnostics, so a normal
+    // launch could remain on the completed movie forever when no physical key
+    // event arrived.  Route the same Enter event through the movie input path
+    // once, preserving the authored close animation and its notifications.
+    if !state.continue_sent && state.completion_visible {
+        pause.loading_key(true, 13);
+        pause.loading_key(false, 13);
+        state.continue_sent = true;
     }
 }
 

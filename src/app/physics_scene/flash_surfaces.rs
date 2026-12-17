@@ -432,22 +432,25 @@ impl PhysicsScene {
             || self.persistent_world.cooking_surfaces.roster.used != 0
     }
     pub(in crate::app) fn flash_surfaces_ready(&self) -> bool {
-        (0..(self.persistent_world.flash_surfaces.roster.used
-            + self.persistent_world.cooking_surfaces.roster.used) as usize)
-            .all(|position| {
-                self.flash_update_key(position)
-                    .ok()
-                    .flatten()
-                    .and_then(|key| self.surface(key.handle).ok())
-                    .is_some_and(|s| {
-                        !s.started
-                            || (s.loaded
-                                && s.playing
-                                && s.shown
-                                && s.pending_map.is_none()
-                                && (!s.requires_configuration || s.configured))
-                    })
-            })
+        // The initial loading gate covers authored world FlashSurfaces only.
+        // GrenadeCooking uses the separate cooking-surface pool and may be
+        // created before gameplay starts. Its live gauge capture is a runtime
+        // interaction, so allowing it to hold the level handoff can leave the
+        // completed loading movie on screen forever.
+        (0..self.persistent_world.flash_surfaces.roster.used as usize).all(|position| {
+            self.flash_update_key(position)
+                .ok()
+                .flatten()
+                .and_then(|key| self.surface(key.handle).ok())
+                .is_some_and(|s| {
+                    !s.started
+                        || (s.loaded
+                            && s.playing
+                            && s.shown
+                            && s.pending_map.is_none()
+                            && (!s.requires_configuration || s.configured))
+                })
+        })
     }
     pub(in crate::app) fn flash_update_key(&self, position: usize) -> Result<Option<Key>, String> {
         let base = self.persistent_world.flash_surfaces.roster.used as usize;
