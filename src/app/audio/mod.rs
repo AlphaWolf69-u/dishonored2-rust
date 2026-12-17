@@ -52,6 +52,8 @@ pub(super) use contacts::{ContactSound, ContactSounds as ContactSources};
 #[derive(Message, Clone, Copy)]
 pub struct SoundEvent(pub Request);
 
+type PcmInputFrame = crate::gameplay::sound::PcmInputFrame;
+
 /// The scheduled and exclusive lifecycle consumer share one message cursor.
 #[derive(Resource, Default)]
 struct SoundEventCursor(bevy::ecs::message::MessageCursor<SoundEvent>);
@@ -683,6 +685,17 @@ fn request_emitter(request: &Request) -> Emitter {
     }
 }
 
+fn deliver_pcm_input(mut frames: MessageReader<PcmInputFrame>) {
+    for frame in frames.read() {
+        if let Err(error) = pcm_input::push(frame.stream, &frame.samples) {
+            warn!(
+                "Wwise PCM input stream {} rejected a frame block: {error}",
+                frame.stream
+            );
+        }
+    }
+}
+
 fn request_object_retirement(world: &mut World, emitter: Emitter) -> Result<(), String> {
     if !world.contains_resource::<RetiringSounds>()
         || !world.contains_resource::<Messages<SoundEvent>>()
@@ -1197,6 +1210,7 @@ pub(super) fn initialize_resources(app: &mut App) {
     crate::loading::gate(LISTED_SOUNDS_GATE);
     crate::loading::gate(LEVEL_SOUNDS_GATE);
     app.add_message::<SoundEvent>()
+        .add_message::<PcmInputFrame>()
         .add_message::<music::MusicEvent>()
         .add_message::<ContactSound>()
         .init_resource::<contacts::ContactSounds>()
@@ -1249,6 +1263,7 @@ impl Plugin for SoundPlugin {
                 level::update,
                 music::update.run_if(super::loading_screen::is_playing),
                 audiographs::update,
+                deliver_pcm_input,
                 effects::update,
                 stimulus::scheduled,
                 update_playing_volume,

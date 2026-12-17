@@ -1,4 +1,5 @@
 //! Event controls issued to an audio component (PostEvent / StopEvent).
+use std::sync::Arc;
 pub mod acoustic_world;
 pub mod activity;
 pub mod admission;
@@ -50,6 +51,23 @@ pub struct Contact {
     pub mass: f32,
     ///770990 passes !controller-possession(active), not a guessed movement flag.
     pub stimulus_enabled: bool,
+}
+
+/// A block of interleaved 48 kHz mono frames for an authored Wwise PCM-input
+/// source. Producers submit blocks through the ECS audio message queue.
+#[derive(bevy::ecs::message::Message, Clone, Debug)]
+pub struct PcmInputFrame {
+    pub stream: u32,
+    pub samples: Arc<[f32]>,
+}
+
+impl PcmInputFrame {
+    pub fn from_samples(stream: u32, samples: impl Into<Arc<[f32]>>) -> Self {
+        Self {
+            stream,
+            samples: samples.into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

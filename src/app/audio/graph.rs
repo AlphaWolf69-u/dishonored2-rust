@@ -407,6 +407,7 @@ fn check_generation(generation: u64) -> io::Result<()> {
     }
 }
 pub(super) fn retain_media(sounds: &hashbrown::HashSet<u32>) -> u64 {
+    pcm_input::reset();
     let generation = MEDIA_GENERATION
         .fetch_add(1, Ordering::AcqRel)
         .wrapping_add(1);
@@ -916,10 +917,10 @@ impl Definition {
                             ));
                         }
                         (
-                            Samples::PcmInput(Arc::new(
+                            Samples::PcmInput(
                                 pcm_input::Source::bsp_pcm_2d(&definition.parameters)
                                     .map_err(invalid)?,
-                            )),
+                            ),
                             ChannelCount::new(1).unwrap(),
                         )
                     } else {

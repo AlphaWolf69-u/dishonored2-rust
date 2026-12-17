@@ -7,9 +7,13 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
+use hashbrown::HashMap;
 
 const DEFAULT_CHANNELS: usize = 1;
 const MAX_BUFFER_FRAMES: usize = 48_000 * 4;
+
+static SOURCES: std::sync::LazyLock<Mutex<HashMap<u32, Arc<Source>>>> =
+    std::sync::LazyLock::new(Default::default);
 
 #[derive(Default)]
 struct Buffer {
@@ -30,7 +34,7 @@ impl Source {
     /// bytes select the host input stream and the final byte selects the
     /// authored 2D endpoint. The installed game uses stream zero and one
     /// channel for this source.
-    pub(super) fn bsp_pcm_2d(parameters: &[u8]) -> Result<Self, String> {
+    pub(super) fn bsp_pcm_2d(parameters: &[u8]) -> Result<Arc<Self>, String> {
         if parameters.len() != 5 {
             return Err(format!(
                 "BSP_PCM_2D source requires five parameter bytes, got {}",
@@ -38,13 +42,10 @@ impl Source {
             ));
         }
         let stream = u32::from_le_bytes(parameters[..4].try_into().unwrap());
-        if stream != 0 || parameters[4] != 1 {
+        if parameters[4] != 1 {
             return Err("unsupported BSP_PCM_2D source configuration".into());
         }
-        Ok(Self {
-            channels: DEFAULT_CHANNELS,
-            buffer: Arc::new(Mutex::new(Buffer::default())),
-        })
+        Ok(source(stream))
     }
 
     /// Queue interleaved host frames for a future input voice. The current
@@ -75,6 +76,41 @@ impl Source {
         Voice {
             source: self.clone(),
         }
+    }
+
+    fn clear(&self) {
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        *buffer = Buffer::default();
+    }
+}
+
+fn source(stream: u32) -> Arc<Source> {
+    let mut sources = SOURCES.lock().unwrap_or_else(|error| error.into_inner());
+    sources
+        .entry(stream)
+        .or_insert_with(|| {
+            Arc::new(Source {
+                channels: DEFAULT_CHANNELS,
+                buffer: Arc::new(Mutex::new(Buffer::default())),
+            })
+        })
+        .clone()
+}
+
+pub(super) fn push(stream: u32, samples: &[f32]) -> Result<(), String> {
+    source(stream).push_interleaved(samples)
+}
+
+pub(super) fn reset() {
+    for source in SOURCES
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .values()
+    {
+        source.clear();
     }
 }
 
@@ -116,7 +152,7 @@ mod tests {
 
     #[test]
     fn bsp_pcm_input_stays_alive_when_empty() {
-        let source = Source::bsp_pcm_2d(&[0, 0, 0, 0, 1]).unwrap();
+        let source = Source::bsp_pcm_2d(&[101, 0, 0, 0, 1]).unwrap();
         let voice = source.voice();
         assert_eq!(voice.sample(0, 0), Some(0.0));
         assert_eq!(voice.sample(48_000, 0), Some(0.0));
@@ -124,7 +160,7 @@ mod tests {
 
     #[test]
     fn queued_frames_are_read_without_turning_empty_input_into_eof() {
-        let source = Source::bsp_pcm_2d(&[0, 0, 0, 0, 1]).unwrap();
+        let source = Source::bsp_pcm_2d(&[102, 0, 0, 0, 1]).unwrap();
         source.push_interleaved(&[0.25, -0.5]).unwrap();
         let voice = source.voice();
         assert_eq!(voice.sample(0, 0), Some(0.25));
@@ -134,7 +170,7 @@ mod tests {
 
     #[test]
     fn later_host_blocks_follow_the_source_clock() {
-        let source = Source::bsp_pcm_2d(&[0, 0, 0, 0, 1]).unwrap();
+        let source = Source::bsp_pcm_2d(&[103, 0, 0, 0, 1]).unwrap();
         let voice = source.voice();
         assert_eq!(voice.sample(0, 0), Some(0.0));
         source.push_interleaved(&[0.75]).unwrap();
