@@ -447,6 +447,12 @@ impl Movie {
                 }
                 "SetFlashFocus" => self.focused = true,
                 "KillFlashFocus" => self.focused = false,
+                // The installed wheel emits these while rebuilding the
+                // filtered ring.  The native movie host invalidates its
+                // cached frame at both boundaries.  Keeping the old frame
+                // makes icons and selection markers remain in their previous
+                // positions for one or more UI ticks.
+                "OnItemFiltered" | "OnItemsFilteringRestored" => self.last = None,
                 "PostSoundEvent" => {
                     if let Some(value) = args.first() {
                         events.push(Notification::Sound(crate::flash::avm2::value::to_uint32(

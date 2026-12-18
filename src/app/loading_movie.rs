@@ -24,6 +24,12 @@ pub(super) struct Movie {
     serial: u64,
     wait: bool,
     completed: bool,
+    /// The installed movie may emit its close notification while the
+    /// completion animation is being driven.  For presentations that require
+    /// interaction, that notification is only authoritative after a real
+    /// button/key press has arrived after completion.
+    input_after_completion: bool,
+    loading_disabled: bool,
     continued: bool,
     reported: bool,
 }
@@ -221,6 +227,8 @@ impl Movie {
             serial: 0,
             wait,
             completed: false,
+            input_after_completion: false,
+            loading_disabled: false,
             continued: false,
             reported: false,
         })
@@ -245,7 +253,10 @@ impl Movie {
         self.player.tick(dt).map_err(|e| self.player.describe(&e))?;
         for (notification, _) in std::mem::take(&mut self.player.state.borrow_mut().notifications) {
             if notification == "OnLoadingDisabled" {
-                self.continued = true;
+                self.loading_disabled = true;
+                if !self.wait || self.input_after_completion {
+                    self.continued = true;
+                }
             }
         }
         let list = render::draw_list_cached(&self.player.vm, &mut self.cache);
@@ -301,11 +312,23 @@ impl Movie {
 
 impl Movie {
     pub fn key(&mut self, down: bool, vk: u32) -> Result<(), String> {
+        if down && self.completed && self.wait {
+            self.input_after_completion = true;
+            if self.loading_disabled {
+                self.continued = true;
+            }
+        }
         self.player
             .key_event(down, vk, 0)
             .map_err(|e| self.player.describe(&e))
     }
     pub fn mouse_button(&mut self, down: bool, button: u8) -> Result<(), String> {
+        if down && self.completed && self.wait {
+            self.input_after_completion = true;
+            if self.loading_disabled {
+                self.continued = true;
+            }
+        }
         self.player
             .mouse_button(button, down)
             .and_then(|_| {
