@@ -79,8 +79,18 @@ pub(crate) fn bindings(
         .iter()
         .filter(|definition| definition.kind == "entity")
     {
+        let map_pickup = atom(&entity.fields, "class") == Some("arkPickup");
         for (slot, value) in child(child(&entity.fields, "edit"), "m_componentDecls") {
-            if !slot.starts_with("item_add[") {
+            // Ordinary entities expose the component through item_add. An
+            // arkPickup stores the same authored Pickable declaration as a
+            // mapComponentDecl. Both paths must feed the same definition
+            // cache so map-local food and props receive the normal
+            // Pickable lifecycle instead of remaining rigid-only actors.
+            if (!map_pickup && !slot.starts_with("item_add["))
+                || (map_pickup
+                    && scope(Some(value))
+                        .is_none_or(|entry| field(entry, "mapComponentDecl").is_none()))
+            {
                 continue;
             }
             let Some(entry) = scope(Some(value)) else {

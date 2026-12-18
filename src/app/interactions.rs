@@ -38,6 +38,7 @@ pub(super) struct Interactions {
     pub actor_by_entity: HashMap<String, usize>,
     pub readable_by_entity: HashMap<String, usize>,
     pub carrying_by_entity: HashMap<String, usize>,
+    pub pickup_by_entity: HashMap<String, usize>,
     pub casts: crate::gameplay::interaction_sensor::Scratch,
     pub(super) physics_queries: super::physics_scene::interaction_queries::InteractionQueries,
     pub(super) pending_pickup: Option<super::pickups::Pending>,
@@ -212,6 +213,15 @@ impl Interactions {
             .filter(|(_, binding)| binding.definition.hold.is_some())
             .map(|(i, a)| (a.entity.clone(), i))
             .collect();
+        let pickup_by_entity = carrying
+            .iter()
+            .enumerate()
+            .filter(|(_, binding)| {
+                binding.definition.hold.is_none()
+                    && !readable_by_entity.contains_key(&binding.entity)
+            })
+            .map(|(i, a)| (a.entity.clone(), i))
+            .collect();
         let pending = actors
             .iter()
             .enumerate()
@@ -244,6 +254,7 @@ impl Interactions {
             actor_by_entity,
             readable_by_entity,
             carrying_by_entity,
+            pickup_by_entity,
             casts: Default::default(),
             pending,
             selected: None,
@@ -994,6 +1005,7 @@ pub(super) fn focus_and_interact(
             let readable = interactions.readable_by_entity.get(entity).copied();
             let actor = interactions.actor_by_entity.get(entity).copied();
             let carrying = interactions.carrying_by_entity.get(entity).copied();
+            let pickup = interactions.pickup_by_entity.get(entity).copied();
             let openable = if let (Some(scene), Some(live)) = (physics.as_deref(), live.as_deref())
             {
                 if let Some(id) = hit.entity.or_else(|| live.find(entity)) {
@@ -1119,6 +1131,70 @@ pub(super) fn focus_and_interact(
                 (
                     SelectionKind::Carry,
                     index,
+                    0,
+                    definition.maximum_distance,
+                    shape,
+                    definition.has(ALLOW_SWIMMING),
+                )
+            } else if let Some(index) = pickup {
+                use crate::gameplay::interaction_definition::{
+                    admits_candidate, CandidateContext, ALLOW_SWIMMING,
+                };
+                let (Some(scene), Some(live), Some(player)) = (
+                    physics.as_deref(),
+                    live.as_deref(),
+                    player.as_deref().and_then(|state| state.player.as_ref()),
+                ) else {
+                    continue;
+                };
+                let id = hit.entity.or_else(|| live.find(entity)).unwrap_or(target);
+                let Ok(Some((reference, pickable))) = scene.interaction_pickable(live, id) else {
+                    continue;
+                };
+                if pickable.item.as_ref().is_none_or(|item| {
+                    item.note_type == -1 && !super::pickups::inventory_family_available(item, player)
+                }) {
+                    continue;
+                }
+                let Ok(Some(frame)) = scene.entity_frame(live, id) else {
+                    continue;
+                };
+                let bounds = match scene.interaction_bounds(
+                    live,
+                    id,
+                    models.as_deref(),
+                    &sources,
+                    &placements,
+                ) {
+                    Ok(bounds) => bounds.unwrap_or([frame.position; 2]),
+                    Err(error) => {
+                        warn!("Pickup bounds: {error}");
+                        continue;
+                    }
+                };
+                let definition = &interactions.carrying[index].definition.pickup_interaction;
+                let context = CandidateContext {
+                    player_mode: if swimming { 1 } else { 0 },
+                    is_possessing: false,
+                    camera: super::view_to_game(eye),
+                    point: super::view_to_game(hit.position),
+                    target_forward: frame.basis[0],
+                    target_min_z: bounds[0][2],
+                    target_max_z: bounds[1][2],
+                };
+                if !admits_candidate(definition, &context, |mode, state| {
+                    Ok(player.loot_interaction_allowed(mode, state) == Some(true))
+                })
+                .unwrap_or(false)
+                {
+                    continue;
+                }
+                let Ok(shape) = usize::try_from(definition.occlusion_shape) else {
+                    continue;
+                };
+                (
+                    SelectionKind::Pickup(id),
+                    usize::from(reference.handle.slot),
                     0,
                     definition.maximum_distance,
                     shape,

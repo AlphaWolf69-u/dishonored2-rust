@@ -1261,72 +1261,34 @@ impl PhysicsScene {
                 {
                     continue;
                 }
-                if hit.target.filter_info & 31 == crate::gameplay::collision_filter::layer::TRIGGER
-                {
-                    let target_name = target.and_then(|id| live.get(id).map(|(name, _)| name));
-                    let non_gameplay_trigger = target_name.is_some_and(|name| {
-                        name.starts_with("audio_") || name.contains("area_volume")
-                    });
-                    if non_gameplay_trigger {
-                        continue;
-                    }
-                    let mut owner = target;
-                    let mut damage_owner = false;
-                    for _ in 0..64 {
-                        let Some(id) = owner else { break };
-                        if self.health_component(live, id)?.is_some() {
-                            damage_owner = true;
-                            break;
-                        }
-                        owner = live.parent(id)?;
-                    }
-                    let authored_interactable = target_name.is_some_and(|name| {
-                        name.starts_with("script_")
-                            || name.starts_with("env_")
-                            || name.starts_with("models_")
-                    });
-                    if !damage_owner && !authored_interactable {
-                        continue;
-                    }
+                // Trigger bodies are not projectile surfaces.  Their native
+                // admission table accepts player/capsule, rigid, debris and
+                // ragdoll layers, but has no weapon/projectile admission.  A
+                // previous adapter used entity-name prefixes here, which made
+                // unrelated audio/area triggers and arbitrary script entities
+                // stop projectiles.  Keep the authored material/body query as
+                // the only surface authority.  Water is the one trigger
+                // family with an explicit projectile contract.
+                let water_state = self.projectile_water_state(*hit)?;
+                if water_state == Some(false) {
+                    //625ab0 rejects an inactive water trigger before effects,
+                    //damage or surface response; it is not a solid obstacle.
+                    continue;
                 }
-                let water_state = if crate::env_is!("DH2_OPT_PROJECTILE_WATER_STATE_CACHE", "1") {
-                    let state = self.projectile_water_state(*hit)?;
-                    //625ab0 rejects an inactive water trigger before effects,
-                    //damage or surface response; it is not a solid obstacle.
-                    if state == Some(false) {
-                        continue;
+                if water_state == Some(true) && runtime.declaration.pass_through_water {
+                    //6259b0 keeps active-water contact for material FX, then
+                    //continues the same sorted hit collector.
+                    output.contact_effects.push(*hit);
+                    if let Some(target) = target {
+                        runtime.pass_through_entities.push(target);
                     }
-                    //6259b0: active water passes through when authored. Keep
-                    //its real contact for626800/material FX, then continue the
-                    //same sorted hit collector rather than bouncing at the plane.
-                    if state == Some(true) && runtime.declaration.pass_through_water {
-                        output.contact_effects.push(*hit);
-                        if let Some(target) = target {
-                            runtime.pass_through_entities.push(target);
-                        }
-                        continue;
-                    }
-                    Some(state)
-                } else {
-                    //625ab0 rejects an inactive water trigger before effects,
-                    //damage or surface response; it is not a solid obstacle.
-                    if self.projectile_water_state(*hit)? == Some(false) {
-                        continue;
-                    }
-                    //6259b0: active water passes through when authored. Keep
-                    //its real contact for626800/material FX, then continue the
-                    //same sorted hit collector rather than bouncing at the plane.
-                    if self.projectile_water_state(*hit)? == Some(true)
-                        && runtime.declaration.pass_through_water
-                    {
-                        output.contact_effects.push(*hit);
-                        if let Some(target) = target {
-                            runtime.pass_through_entities.push(target);
-                        }
-                        continue;
-                    }
-                    None
-                };
+                    continue;
+                }
+                if hit.target.filter_info & 31 == crate::gameplay::collision_filter::layer::TRIGGER
+                    && water_state.is_none()
+                {
+                    continue;
+                }
                 // The source's shooter overlap collector is owned by the
                 //source adapter; unignored actor contacts remain real hits.
                 if crate::env_is!("DH2_OPT_PROJECTILE_IMPULSE_BODY_CACHE", "1") {
@@ -1511,11 +1473,9 @@ impl PhysicsScene {
                     },
                     can_break,
                     angle: projectiles::incidence_angle(hit.normal, runtime.velocity),
-                    active_water_trigger: if let Some(state) = water_state {
-                        state
-                    } else {
-                        self.projectile_water_state(witness)?
-                    } == Some(true),
+                    active_water_trigger: water_state
+                        .or(self.projectile_water_state(witness)?)
+                        == Some(true),
                     absorbed_by_armor: false,
                     desired_deflection: 0,
                     npc_break_probability: None,
