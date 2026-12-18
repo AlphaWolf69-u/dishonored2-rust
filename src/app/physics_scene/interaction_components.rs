@@ -523,10 +523,18 @@ impl PhysicsScene {
                 .ok_or("new carried Pickable absent")?
                 .owner
                 .generation;
-            self.readable_components.insert(
-                binding.entity.clone(),
-                crate::gameplay::pickable_component::CheckedComponent { handle, generation },
-            );
+            // Hold-and-throw bindings use this identity table for their
+            // shared live lookup. Ordinary inventory Pickables are resolved
+            // through the component on their managed entity and must not
+            // masquerade as readable documents.
+            if binding.definition.hold.is_some()
+                || interactions.readable_by_entity.contains_key(&binding.entity)
+            {
+                self.readable_components.insert(
+                    binding.entity.clone(),
+                    crate::gameplay::pickable_component::CheckedComponent { handle, generation },
+                );
+            }
             self.entity_registry
                 .declarations
                 .insert(handle.packed(), declaration);
